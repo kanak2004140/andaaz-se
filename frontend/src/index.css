@@ -60,7 +60,7 @@
 }
 
 html { -webkit-tap-highlight-color: transparent; }
-body { overflow-x: clip; }
+html, body { overflow-x: clip; }
 body {
   @apply bg-cream-100 text-ink-900 font-sans antialiased;
   /* paper grain + warm light */

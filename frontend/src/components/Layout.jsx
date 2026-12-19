@@ -29,7 +29,7 @@ export function Logo({ light = false }) {
 export default function Layout({ children }) {
   return (
     <div className="min-h-dvh flex flex-col pb-20 md:pb-0">
-      <header className="no-print sticky top-0 z-40 border-b border-cream-300/70 bg-cream-100/85 backdrop-blur-md">
+      <header className="no-print sticky top-0 z-40 border-b border-cream-300/70 bg-cream-100/85 backdrop-blur-md pt-[env(safe-area-inset-top)]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Logo />
           <nav className="hidden md:flex items-center gap-1">

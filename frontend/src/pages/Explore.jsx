@@ -48,7 +48,7 @@ export default function Explore() {
           </div>
         </div>
 
-        <div ref={panel} className="lg:sticky lg:top-24 scroll-mt-20">
+        <div ref={panel} className="lg:sticky lg:top-24 scroll-mt-[calc(5rem+env(safe-area-inset-top))]">
           <AnimatePresence mode="wait">
             {state ? (
               <motion.div
