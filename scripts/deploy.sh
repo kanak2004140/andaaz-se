@@ -56,6 +56,9 @@ EOF
       --query app.appId --output text)"
     echo "   created app $app_id"
   fi
+  # SPA routing: serve index.html for every path that isn't a static file
+  aws amplify update-app --region $REGION --app-id "$app_id" --name $APP_NAME \
+    --custom-rules '[{"source":"</^[^.]+$|\\.(?!(css|gif|ico|jpg|jpeg|js|png|txt|svg|woff|woff2|ttf|map|json|webp|mp3|webmanifest)$)([^.]+$)/>","target":"/index.html","status":"200"}]' >/dev/null
   aws amplify get-branch --region $REGION --app-id "$app_id" --branch-name $BRANCH >/dev/null 2>&1 || \
     aws amplify create-branch --region $REGION --app-id "$app_id" --branch-name $BRANCH --stage PRODUCTION >/dev/null
 

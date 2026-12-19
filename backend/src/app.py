@@ -6,6 +6,14 @@ POST JSON {"action": ...}
   status     {id}                             -> {id, status, item?, error?}
   list                                        -> {items: [...]}
   get        {id}                             -> {item}
+  dish_info  {slug, name, state}              -> {dish}            (Bedrock, cached in DynamoDB)
+  speak      {text, lang: hi|en}              -> {audio (base64 mp3)}  (Amazon Polly, Kajal)
+  translate  {id | slug, target}              -> {recipe}          (Amazon Translate, cached)
+  share      {recipe_id, name, state, city?, note?} -> {post}
+  feed       {state?}                         -> {items}
+  post       {id}                             -> {post, comments}
+  comment    {post_id, name, text}            -> {comment}
+  react      {post_id}                        -> {tried_count}
 """
 import base64
 import json
@@ -14,6 +22,7 @@ import os
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
 import boto3
@@ -26,6 +35,7 @@ log.setLevel(logging.INFO)
 REGION = os.environ.get("AWS_REGION", "us-east-1")
 BUCKET = os.environ["BUCKET_NAME"]
 TABLE = os.environ["TABLE_NAME"]
+COMMUNITY_TABLE = os.environ.get("COMMUNITY_TABLE", "AndaazSeCommunity")
 MODEL_ID = os.environ.get("MODEL_ID", "amazon.nova-lite-v1:0")
 
 s3 = boto3.client(
@@ -38,7 +48,11 @@ transcribe = boto3.client("transcribe", region_name=REGION)
 bedrock = boto3.client(
     "bedrock-runtime", region_name=REGION, config=Config(read_timeout=50, retries={"max_attempts": 2})
 )
-table = boto3.resource("dynamodb", region_name=REGION).Table(TABLE)
+_ddb = boto3.resource("dynamodb", region_name=REGION)
+table = _ddb.Table(TABLE)
+community = _ddb.Table(COMMUNITY_TABLE)
+polly = boto3.client("polly", region_name=REGION)
+translate_client = boto3.client("translate", region_name=REGION)
 
 ALLOWED_EXT = {
     "webm": "webm", "mp4": "mp4", "m4a": "m4a", "mp3": "mp3",
@@ -92,7 +106,7 @@ def load_item(rid):
 
 
 def public_item(item):
-    out = {k: v for k, v in item.items() if k not in ("audio_key",)}
+    out = {k: v for k, v in item.items() if k not in ("audio_key", "translations")}
     if item.get("audio_key"):
         try:
             out["audio_url"] = s3.generate_presigned_url(
@@ -398,6 +412,280 @@ def action_get(body):
     item = load_item(rid)
     return {"item": public_item(item)}
 
+# ---------------------------------------------------------------- shared helpers
+def clean(v, n):
+    return re.sub(r"\s+", " ", str(v if v is not None else "")).strip()[:n]
+
+
+def bedrock_text(system, user, max_tokens=2500, temperature=0.3):
+    resp = bedrock.converse(
+        modelId=MODEL_ID,
+        system=[{"text": system}],
+        messages=[{"role": "user", "content": [{"text": user}]}],
+        inferenceConfig={"maxTokens": max_tokens, "temperature": temperature},
+    )
+    return "".join(c.get("text", "") for c in resp["output"]["message"]["content"])
+
+
+def bedrock_error_message(e):
+    code = e.response["Error"]["Code"] if isinstance(e, ClientError) else ""
+    if code in ("AccessDeniedException", "ValidationException"):
+        return "The AI model isn't available for this AWS account yet (Bedrock access)."
+    if code == "ThrottlingException":
+        return "The AI chef is busy right now. Please try again in a few seconds."
+    return "The AI chef couldn't write this right now. Please try again."
+
+
+# ---------------------------------------------------------------- dish_info (Explore India)
+DISH_PROMPT = """You are a warm Indian food historian and home cook.
+Given a regional Indian dish and its state, respond with ONLY a JSON object:
+{"story": "2-3 sentences on the dish's origin, when families make it (festivals/winter), and what makes it special",
+ "recipe": {"title": "", "title_hindi": "dish name in Devanagari", "servings": "e.g. 4 people", "total_time": "e.g. 45 min",
+   "ingredients": [{"name": "", "quantity": "metric/household amount", "original_phrase": ""}],
+   "steps": ["clear imperative steps, no numbering"], "tips": ["2-4 home-cook tips"], "story": "one warm line"}}
+Keep it authentic to the region, practical for a home kitchen, and in simple English. No markdown."""
+
+
+def slugify(s):
+    return re.sub(r"[^a-z0-9]+", "-", str(s).lower()).strip("-")[:80]
+
+
+def action_dish_info(body):
+    name = clean(body.get("name"), 80)
+    state = clean(body.get("state"), 60)
+    slug = slugify(body.get("slug") or name)
+    if not name or not slug:
+        raise ApiError("Which dish? Please pass a dish name.")
+    key = {"pk": f"DISH#{slug}", "sk": "META"}
+    cached = community.get_item(Key=key).get("Item")
+    if cached:
+        return {"dish": cached}
+
+    last_err = None
+    for attempt in range(2):
+        try:
+            text = bedrock_text(DISH_PROMPT, f"Dish: {name}\nState/region: {state or 'India'}", 2200, 0.4 if attempt == 0 else 0.2)
+        except ClientError as e:
+            log.exception("Bedrock dish_info failed")
+            raise ApiError(bedrock_error_message(e), 503)
+        try:
+            start, end = text.find("{"), text.rfind("}")
+            data = json.loads(re.sub(r",\s*([}\]])", r"\1", text[start:end + 1]))
+            recipe = parse_recipe(json.dumps(data.get("recipe") or {}))
+            story = clean(data.get("story"), 700)
+            break
+        except Exception as e:  # noqa: BLE001
+            last_err = e
+            log.warning("dish_info parse failed (%s): %s", e, text[:400])
+    else:
+        raise ApiError(f"The AI chef couldn't describe {name} right now. Please try again.", 502)
+
+    recipe["title"] = recipe.get("title") or name
+    item = {**key, "slug": slug, "name": name, "state": state, "story": story,
+            "recipe": to_dynamo(recipe), "created_at": now_ms()}
+    community.put_item(Item=item)
+    return {"dish": item}
+
+
+# ---------------------------------------------------------------- speak (Polly)
+DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+
+
+def translate_text(text, target, source="en"):
+    if not text or not text.strip():
+        return text
+    return translate_client.translate_text(
+        Text=text[:9000], SourceLanguageCode=source, TargetLanguageCode=target
+    )["TranslatedText"]
+
+
+def action_speak(body):
+    text = clean(body.get("text"), 1500)
+    lang = "hi" if body.get("lang") == "hi" else "en"
+    if not text:
+        raise ApiError("Nothing to read aloud.")
+    try:
+        if lang == "hi" and not DEVANAGARI.search(text):
+            text = translate_text(text, "hi")
+        out = polly.synthesize_speech(
+            Text=text, VoiceId="Kajal", Engine="neural", OutputFormat="mp3",
+            LanguageCode="hi-IN" if lang == "hi" else "en-IN",
+        )
+        audio = out["AudioStream"].read()
+    except ClientError:
+        log.exception("speak failed")
+        raise ApiError("Couldn't read this step aloud right now.", 502)
+    return {"audio": base64.b64encode(audio).decode(), "contentType": "audio/mpeg", "text": text}
+
+
+# ---------------------------------------------------------------- translate (Amazon Translate)
+LANGS = {"hi": "Hindi", "en": "English", "bn": "Bengali", "ta": "Tamil", "mr": "Marathi", "pa": "Punjabi"}
+
+
+def translate_recipe(recipe, target):
+    jobs = []  # (setter, text)
+    out = json.loads(json.dumps(recipe, default=_json_default))
+
+    def add(container, key):
+        if container.get(key):
+            jobs.append((container, key, container[key]))
+
+    for k in ("title", "servings", "total_time", "story"):
+        add(out, k)
+    for ing in out.get("ingredients", []):
+        add(ing, "name")
+        add(ing, "quantity")
+    steps = out.get("steps", [])
+    tips = out.get("tips", [])
+    list_jobs = [(steps, i, t) for i, t in enumerate(steps)] + [(tips, i, t) for i, t in enumerate(tips)]
+    all_jobs = jobs + list_jobs
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda j: translate_text(j[2], target), all_jobs))
+    for (container, key, _), res in zip(all_jobs, results):
+        container[key] = res
+    out["language"] = target
+    return out
+
+
+def action_translate(body):
+    target = str(body.get("target") or "")
+    if target not in LANGS:
+        raise ApiError(f"Choose one of: {', '.join(LANGS.values())}.")
+    if body.get("slug"):
+        key = {"pk": f"DISH#{slugify(body['slug'])}", "sk": "META"}
+        item = community.get_item(Key=key).get("Item")
+        tbl, tkey = community, key
+    else:
+        rid = require_id(body)
+        item = table.get_item(Key={"id": rid}).get("Item")
+        tbl, tkey = table, {"id": rid}
+    if not item or not item.get("recipe"):
+        raise ApiError("Recipe not found.", 404)
+    if target == "en":
+        return {"recipe": item["recipe"], "language": "en"}
+    cached = (item.get("translations") or {}).get(target)
+    if cached:
+        return {"recipe": cached, "language": target}
+    try:
+        recipe = translate_recipe(item["recipe"], target)
+    except ClientError:
+        log.exception("translate failed")
+        raise ApiError(f"Couldn't translate to {LANGS[target]} right now. Please try again.", 502)
+    try:
+        if "translations" in item:
+            tbl.update_item(Key=tkey, UpdateExpression="SET translations.#l = :r",
+                            ExpressionAttributeNames={"#l": target}, ExpressionAttributeValues={":r": to_dynamo(recipe)})
+        else:
+            tbl.update_item(Key=tkey, UpdateExpression="SET translations = :m",
+                            ExpressionAttributeValues={":m": {target: to_dynamo(recipe)}})
+    except ClientError:
+        log.warning("could not cache translation", exc_info=True)
+    return {"recipe": recipe, "language": target}
+
+
+# ---------------------------------------------------------------- Community Kitchen
+def require_post_id(body, field="post_id"):
+    pid = str(body.get(field) or "").strip()
+    if not re.fullmatch(r"[a-f0-9]{32}", pid):
+        raise ApiError("A valid post id is required.")
+    return pid
+
+
+def action_share(body):
+    rid = require_id({"id": body.get("recipe_id")})
+    name = clean(body.get("name"), 60)
+    state = clean(body.get("state"), 60)
+    city = clean(body.get("city"), 60)
+    note = clean(body.get("note"), 500)
+    if not name:
+        raise ApiError("Please tell the community your name.")
+    if not state:
+        raise ApiError("Please pick your state.")
+    item = load_item(rid)
+    if item.get("status") != "DONE":
+        raise ApiError("Only finished recipes can be shared.")
+    r = item.get("recipe") or {}
+    pid = uuid.uuid4().hex
+    post = {
+        "pk": f"POST#{pid}", "sk": "META", "id": pid, "feed_pk": "FEED", "created_at": now_ms(),
+        "recipe_id": rid, "name": name, "state": state, "city": city, "note": note,
+        "title": item.get("title") or r.get("title", ""), "title_hindi": r.get("title_hindi", ""),
+        "cook": item.get("cook", ""), "story": r.get("story", ""), "total_time": r.get("total_time", ""),
+        "servings": r.get("servings", ""), "ingredient_count": len(r.get("ingredients") or []),
+        "tried_count": 0, "comment_count": 0,
+    }
+    community.put_item(Item=post)
+    return {"post": post}
+
+
+def action_feed(body):
+    state = clean(body.get("state"), 60)
+    from boto3.dynamodb.conditions import Key
+    if state:
+        res = community.query(IndexName="byState", KeyConditionExpression=Key("state").eq(state),
+                              ScanIndexForward=False, Limit=60)
+    else:
+        res = community.query(IndexName="feed", KeyConditionExpression=Key("feed_pk").eq("FEED"),
+                              ScanIndexForward=False, Limit=60)
+    return {"items": res.get("Items", [])}
+
+
+def action_post(body):
+    pid = require_post_id(body, "id")
+    from boto3.dynamodb.conditions import Key
+    res = community.query(KeyConditionExpression=Key("pk").eq(f"POST#{pid}"))
+    post, comments = None, []
+    for it in res.get("Items", []):
+        if it["sk"] == "META":
+            post = it
+        elif it["sk"].startswith("COMMENT#"):
+            comments.append(it)
+    if not post:
+        raise ApiError("This post was not found.", 404)
+    comments.sort(key=lambda c: c.get("created_at", 0))
+    return {"post": post, "comments": comments}
+
+
+def action_comment(body):
+    pid = require_post_id(body)
+    name = clean(body.get("name"), 60)
+    text = clean(body.get("text"), 600)
+    if not name or not text:
+        raise ApiError("Please add your name and a comment.")
+    ts = now_ms()
+    try:
+        community.update_item(
+            Key={"pk": f"POST#{pid}", "sk": "META"},
+            UpdateExpression="ADD comment_count :one",
+            ConditionExpression="attribute_exists(pk)",
+            ExpressionAttributeValues={":one": 1},
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            raise ApiError("This post was not found.", 404)
+        raise
+    comment = {"pk": f"POST#{pid}", "sk": f"COMMENT#{ts}#{uuid.uuid4().hex[:6]}",
+               "name": name, "text": text, "created_at": ts}
+    community.put_item(Item=comment)
+    return {"comment": comment}
+
+
+def action_react(body):
+    pid = require_post_id(body)
+    try:
+        res = community.update_item(
+            Key={"pk": f"POST#{pid}", "sk": "META"},
+            UpdateExpression="ADD tried_count :one",
+            ConditionExpression="attribute_exists(pk)",
+            ExpressionAttributeValues={":one": 1},
+            ReturnValues="UPDATED_NEW",
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            raise ApiError("This post was not found.", 404)
+        raise
+    return {"tried_count": res["Attributes"]["tried_count"]}
+
 
 ACTIONS = {
     "upload_url": action_upload_url,
@@ -405,6 +693,14 @@ ACTIONS = {
     "status": action_status,
     "list": action_list,
     "get": action_get,
+    "dish_info": action_dish_info,
+    "speak": action_speak,
+    "translate": action_translate,
+    "share": action_share,
+    "feed": action_feed,
+    "post": action_post,
+    "comment": action_comment,
+    "react": action_react,
 }
 
 

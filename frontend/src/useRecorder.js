@@ -20,11 +20,11 @@ export function extFromMime(type = '') {
   return 'webm'
 }
 
-/** Mic recorder with timer and live level meter (0..1 for a few bars). */
+/** Mic recorder with timer and a live AnalyserNode for the waveform. */
 export function useRecorder() {
   const [state, setState] = useState('idle') // idle | recording
   const [seconds, setSeconds] = useState(0)
-  const [levels, setLevels] = useState([0, 0, 0, 0, 0, 0, 0])
+  const [analyser, setAnalyser] = useState(null)
   const [error, setError] = useState('')
   const [recording, setRecording] = useState(null) // { blob, url, type, ext }
 
@@ -42,7 +42,7 @@ export function useRecorder() {
     streamRef.current = null
     ctxRef.current?.close().catch(() => {})
     ctxRef.current = null
-    setLevels([0, 0, 0, 0, 0, 0, 0])
+    setAnalyser(null)
   }, [])
 
   useEffect(() => cleanup, [cleanup])
@@ -93,17 +93,11 @@ export function useRecorder() {
         const ctx = new AC()
         ctxRef.current = ctx
         const src = ctx.createMediaStreamSource(stream)
-        const analyser = ctx.createAnalyser()
-        analyser.fftSize = 64
-        src.connect(analyser)
-        const data = new Uint8Array(analyser.frequencyBinCount)
-        const tick = () => {
-          analyser.getByteFrequencyData(data)
-          const bands = [1, 2, 3, 5, 7, 9, 12].map((i) => Math.min(1, (data[i] || 0) / 200))
-          setLevels(bands)
-          rafRef.current = requestAnimationFrame(tick)
-        }
-        tick()
+        const node = ctx.createAnalyser()
+        node.fftSize = 2048
+        node.smoothingTimeConstant = 0.6
+        src.connect(node)
+        setAnalyser(node)
       }
     } catch (e) {
       cleanup()
@@ -136,5 +130,5 @@ export function useRecorder() {
     setSeconds(0)
   }, [])
 
-  return { state, seconds, levels, error, setError, recording, start, stop, setFile, clear }
+  return { state, seconds, analyser, error, setError, recording, start, stop, setFile, clear }
 }

@@ -1,0 +1,302 @@
+{
+  "states": [
+    { "name": "Andaman and Nicobar Islands", "type": "ut", "capital": "Port Blair", "cities": ["Port Blair", "Havelock", "Car Nicobar"],
+      "dishes": [
+        { "name": "Andaman Fish Curry", "desc": "Fresh reef fish simmered in coconut milk with kokum and green chillies." },
+        { "name": "Coconut Prawn Curry", "desc": "Island prawns in a mild, creamy coconut gravy." },
+        { "name": "Grilled Lobster", "desc": "Spice-rubbed lobster charred over coconut husk fire." },
+        { "name": "Crab Masala", "desc": "Mud crab tossed in a roasted onion-tomato masala." }
+      ] },
+    { "name": "Andhra Pradesh", "type": "state", "capital": "Amaravati", "cities": ["Visakhapatnam", "Vijayawada", "Guntur", "Tirupati", "Nellore"],
+      "dishes": [
+        { "name": "Pesarattu", "desc": "Crisp green moong dosa, often served with upma and ginger chutney." },
+        { "name": "Gongura Pachadi", "desc": "Tangy sorrel-leaf chutney, the pride of every Andhra kitchen." },
+        { "name": "Gutti Vankaya Kura", "desc": "Baby brinjals stuffed with peanut-sesame masala." },
+        { "name": "Pulihora", "desc": "Tamarind rice tempered with peanuts and curry leaves." },
+        { "name": "Bobbatlu", "desc": "Sweet flatbread stuffed with chana dal and jaggery, made for Sankranti.", "winter": true },
+        { "name": "Ariselu", "desc": "Rice-flour and jaggery discs fried in ghee for Makar Sankranti.", "winter": true }
+      ] },
+    { "name": "Arunachal Pradesh", "type": "state", "capital": "Itanagar", "cities": ["Itanagar", "Tawang", "Ziro", "Pasighat"],
+      "dishes": [
+        { "name": "Thukpa", "desc": "Hearty noodle soup with vegetables or meat, perfect for cold mountain evenings.", "winter": true },
+        { "name": "Zan", "desc": "Millet-flour porridge eaten with vegetables or meat stew.", "winter": true },
+        { "name": "Pika Pila", "desc": "Fermented bamboo shoot and pork-fat pickle of the Apatani tribe." },
+        { "name": "Bamboo Shoot Curry", "desc": "Tender bamboo shoots cooked simply with chilli and ginger." },
+        { "name": "Lukter", "desc": "Dried meat tossed with fiery king chilli flakes." }
+      ] },
+    { "name": "Assam", "type": "state", "capital": "Dispur", "cities": ["Guwahati", "Dibrugarh", "Jorhat", "Silchar", "Tezpur"],
+      "dishes": [
+        { "name": "Masor Tenga", "desc": "Light, sour fish curry with tomato and elephant apple." },
+        { "name": "Khar", "desc": "Signature alkaline dish made with raw papaya and banana-peel ash." },
+        { "name": "Til Pitha", "desc": "Rice-flour rolls filled with sesame and jaggery for Bhogali Bihu.", "winter": true },
+        { "name": "Aloo Pitika", "desc": "Mashed potato with mustard oil, onion and green chilli." },
+        { "name": "Duck with Ash Gourd", "desc": "Rich duck curry cooked for the Magh Bihu feast.", "winter": true },
+        { "name": "Narikol Laru", "desc": "Coconut and jaggery laddoos made during Bihu.", "winter": true }
+      ] },
+    { "name": "Bihar", "type": "state", "capital": "Patna", "cities": ["Patna", "Gaya", "Muzaffarpur", "Bhagalpur", "Darbhanga"],
+      "dishes": [
+        { "name": "Litti Chokha", "desc": "Sattu-stuffed wheat balls roasted on coals, with smoky mashed brinjal and potato.", "winter": true },
+        { "name": "Champaran Mutton", "desc": "Ahuna mutton slow-cooked in sealed clay pots with whole garlic." },
+        { "name": "Thekua", "desc": "Crunchy jaggery-wheat cookies offered during Chhath Puja." },
+        { "name": "Tilkut", "desc": "Pounded sesame and jaggery sweet of Gaya, made for Makar Sankranti.", "winter": true },
+        { "name": "Sattu Paratha", "desc": "Flatbread stuffed with spiced roasted gram flour." },
+        { "name": "Dal Pitha", "desc": "Rice-flour dumplings stuffed with spiced chana dal, steamed." }
+      ] },
+    { "name": "Chandigarh", "type": "ut", "capital": "Chandigarh", "cities": ["Chandigarh"],
+      "dishes": [
+        { "name": "Chole Bhature", "desc": "Spicy chickpeas with puffed, fried bread." },
+        { "name": "Pinni", "desc": "Ghee-rich wheat and dry-fruit balls eaten all winter.", "winter": true },
+        { "name": "Paneer Tikka", "desc": "Charred cottage cheese marinated in spiced yogurt." },
+        { "name": "Meethi Lassi", "desc": "Thick sweet yogurt drink topped with malai." }
+      ] },
+    { "name": "Chhattisgarh", "type": "state", "capital": "Raipur", "cities": ["Raipur", "Bilaspur", "Durg", "Jagdalpur"],
+      "dishes": [
+        { "name": "Fara", "desc": "Steamed rice-flour dumplings tempered with mustard and chilli." },
+        { "name": "Chila", "desc": "Thin rice-flour pancakes eaten with tomato chutney." },
+        { "name": "Aamat", "desc": "Bastar's tangy vegetable stew thickened with rice flour." },
+        { "name": "Bafauri", "desc": "Steamed chana dal fritters, a healthy tea-time snack." },
+        { "name": "Dehrori", "desc": "Fried rice-dumplings soaked in sugar syrup for Diwali." }
+      ] },
+    { "name": "Dadra and Nagar Haveli and Daman and Diu", "type": "ut", "capital": "Daman", "cities": ["Daman", "Diu", "Silvassa"],
+      "dishes": [
+        { "name": "Ubadiyu", "desc": "Winter vegetables and beans slow-cooked in an earthen pot buried in fire.", "winter": true },
+        { "name": "Daman Fish Curry", "desc": "Coastal fish curry with coconut and dried red chillies." },
+        { "name": "Sorpotel", "desc": "Portuguese-influenced spicy pork dish made for Christmas.", "winter": true },
+        { "name": "Bebinca", "desc": "Layered coconut-egg cake baked for Christmas.", "winter": true }
+      ] },
+    { "name": "Delhi", "type": "ut", "capital": "New Delhi", "cities": ["New Delhi", "Old Delhi", "Dwarka", "Rohini"],
+      "dishes": [
+        { "name": "Daulat ki Chaat", "desc": "Cloud-like whipped milk foam sold only on winter mornings.", "winter": true },
+        { "name": "Nihari", "desc": "Overnight slow-cooked meat stew of Old Delhi.", "winter": true },
+        { "name": "Butter Chicken", "desc": "Tandoori chicken in a velvety tomato-butter gravy." },
+        { "name": "Gajar ka Halwa", "desc": "Red winter carrots slow-cooked in milk, ghee and sugar.", "winter": true },
+        { "name": "Paranthe Wali Gali Paratha", "desc": "Deep-fried stuffed parathas of Chandni Chowk." },
+        { "name": "Aloo Tikki Chaat", "desc": "Crisp potato patties with chutneys and yogurt." }
+      ] },
+    { "name": "Goa", "type": "state", "capital": "Panaji", "cities": ["Panaji", "Margao", "Vasco da Gama", "Mapusa"],
+      "dishes": [
+        { "name": "Goan Fish Curry Rice", "desc": "Coconut and kokum fish curry, the everyday Goan meal." },
+        { "name": "Pork Vindaloo", "desc": "Fiery, tangy pork cooked with vinegar and garlic." },
+        { "name": "Chicken Xacuti", "desc": "Chicken in a complex roasted coconut and poppy seed masala." },
+        { "name": "Neureos", "desc": "Crescent pastries stuffed with coconut, made for Christmas.", "winter": true },
+        { "name": "Goan Bebinca", "desc": "Seven-layer coconut cake, the queen of Goan desserts.", "winter": true }
+      ] },
+    { "name": "Gujarat", "type": "state", "capital": "Gandhinagar", "cities": ["Ahmedabad", "Surat", "Vadodara", "Rajkot", "Bhavnagar"],
+      "dishes": [
+        { "name": "Undhiyu", "desc": "Winter vegetables and methi muthiya slow-cooked for Uttarayan.", "winter": true },
+        { "name": "Khaman Dhokla", "desc": "Soft, spongy steamed gram-flour cake." },
+        { "name": "Methi Thepla", "desc": "Fenugreek flatbread that travels with every Gujarati family." },
+        { "name": "Khandvi", "desc": "Silky gram-flour rolls tempered with mustard seeds." },
+        { "name": "Til Chikki", "desc": "Crunchy sesame and jaggery brittle for kite-flying day.", "winter": true },
+        { "name": "Sev Tameta nu Shaak", "desc": "Sweet-tangy tomato curry topped with crunchy sev." }
+      ] },
+    { "name": "Haryana", "type": "state", "capital": "Chandigarh", "cities": ["Gurugram", "Faridabad", "Rohtak", "Panipat", "Hisar"],
+      "dishes": [
+        { "name": "Bajra Khichdi", "desc": "Pearl millet and moong khichdi served with ghee and jaggery.", "winter": true },
+        { "name": "Bajre ki Roti with White Butter", "desc": "Millet flatbread with a dollop of fresh white butter.", "winter": true },
+        { "name": "Kachri ki Sabzi", "desc": "Tangy wild-melon curry of the dry lands." },
+        { "name": "Singri ki Sabzi", "desc": "Dried desert beans cooked with yogurt and spices." },
+        { "name": "Churma", "desc": "Crushed wheat rotis mixed with ghee and jaggery." }
+      ] },
+    { "name": "Himachal Pradesh", "type": "state", "capital": "Shimla", "cities": ["Shimla", "Manali", "Dharamshala", "Kullu", "Mandi"],
+      "dishes": [
+        { "name": "Siddu", "desc": "Steamed yeasted buns stuffed with walnuts or poppy seeds, eaten with ghee.", "winter": true },
+        { "name": "Chha Gosht", "desc": "Mutton cooked in a spiced gram-flour and buttermilk gravy." },
+        { "name": "Madra", "desc": "Chickpeas in a rich yogurt gravy, star of the Himachali Dham." },
+        { "name": "Babru", "desc": "Kala chana-stuffed fried bread, Himachal's kachori." },
+        { "name": "Tudkiya Bhath", "desc": "Spiced pulao with lentils, potatoes and yogurt." }
+      ] },
+    { "name": "Jammu and Kashmir", "type": "ut", "capital": "Srinagar", "cities": ["Srinagar", "Jammu", "Anantnag", "Baramulla"],
+      "dishes": [
+        { "name": "Rogan Josh", "desc": "Aromatic red lamb curry coloured with Kashmiri chillies." },
+        { "name": "Harissa", "desc": "Slow-cooked mutton and rice porridge, Srinagar's winter breakfast.", "winter": true },
+        { "name": "Kahwa", "desc": "Saffron, cardamom and almond green tea to warm cold days.", "winter": true },
+        { "name": "Kashmiri Dum Aloo", "desc": "Baby potatoes in a fennel and yogurt gravy." },
+        { "name": "Yakhni", "desc": "Mutton in a delicate yogurt and fennel broth." },
+        { "name": "Rajma Chawal", "desc": "Jammu's famous small red kidney beans with rice." }
+      ] },
+    { "name": "Jharkhand", "type": "state", "capital": "Ranchi", "cities": ["Ranchi", "Jamshedpur", "Dhanbad", "Bokaro"],
+      "dishes": [
+        { "name": "Dhuska", "desc": "Deep-fried rice and lentil bread served with aloo curry." },
+        { "name": "Rugra Curry", "desc": "Monsoon mushrooms cooked in a spicy gravy." },
+        { "name": "Chilka Roti", "desc": "Rice and chana dal pancake with chutney." },
+        { "name": "Til Barfi", "desc": "Sesame-jaggery sweets made for Tusu Parab.", "winter": true },
+        { "name": "Pittha", "desc": "Steamed rice dumplings with sweet or savoury fillings.", "winter": true }
+      ] },
+    { "name": "Karnataka", "type": "state", "capital": "Bengaluru", "cities": ["Bengaluru", "Mysuru", "Mangaluru", "Hubballi", "Udupi"],
+      "dishes": [
+        { "name": "Bisi Bele Bath", "desc": "Hot lentil rice with vegetables and a special spice powder." },
+        { "name": "Mysore Pak", "desc": "Melt-in-mouth gram-flour and ghee fudge from the royal kitchen." },
+        { "name": "Ragi Mudde", "desc": "Finger-millet balls eaten with spicy saaru." },
+        { "name": "Neer Dosa", "desc": "Lacy, paper-thin rice crepes from the coast." },
+        { "name": "Mangalore Fish Curry", "desc": "Red, tangy fish curry with coconut and tamarind." },
+        { "name": "Ellu Bella", "desc": "Sesame, jaggery and coconut mix shared on Sankranti.", "winter": true }
+      ] },
+    { "name": "Kerala", "type": "state", "capital": "Thiruvananthapuram", "cities": ["Kochi", "Thiruvananthapuram", "Kozhikode", "Thrissur", "Alappuzha"],
+      "dishes": [
+        { "name": "Appam with Stew", "desc": "Lacy rice hoppers with a mild coconut stew, a Christmas breakfast.", "winter": true },
+        { "name": "Puttu Kadala", "desc": "Steamed rice cylinders with black chickpea curry." },
+        { "name": "Avial", "desc": "Mixed vegetables in coconut and yogurt, a Sadya essential." },
+        { "name": "Malabar Biryani", "desc": "Fragrant short-grain biryani from Kozhikode." },
+        { "name": "Kerala Plum Cake", "desc": "Rum-soaked fruit cake baked every Christmas.", "winter": true },
+        { "name": "Palada Payasam", "desc": "Rice flakes slow-cooked in milk until pink and creamy." }
+      ] },
+    { "name": "Ladakh", "type": "ut", "capital": "Leh", "cities": ["Leh", "Kargil"],
+      "dishes": [
+        { "name": "Ladakhi Thukpa", "desc": "Warming noodle soup that gets Ladakh through minus-20 winters.", "winter": true },
+        { "name": "Skyu", "desc": "Thumb-pressed pasta cooked with root vegetables in a hearty stew.", "winter": true },
+        { "name": "Gur Gur Chai", "desc": "Salted butter tea churned in a wooden cylinder.", "winter": true },
+        { "name": "Khambir", "desc": "Thick, round local whole-wheat bread." },
+        { "name": "Chhutagi", "desc": "Bow-tie shaped dough in a vegetable broth." }
+      ] },
+    { "name": "Lakshadweep", "type": "ut", "capital": "Kavaratti", "cities": ["Kavaratti", "Agatti", "Minicoy"],
+      "dishes": [
+        { "name": "Mas Podichathu", "desc": "Dry-fried tuna with coconut, chilli and curry leaves." },
+        { "name": "Lakshadweep Tuna Curry", "desc": "Fresh tuna in a coconut-based island curry." },
+        { "name": "Kilanji", "desc": "Thin rice crepes served with coconut and jaggery." },
+        { "name": "Octopus Fry", "desc": "Tender octopus tossed with spices." }
+      ] },
+    { "name": "Madhya Pradesh", "type": "state", "capital": "Bhopal", "cities": ["Bhopal", "Indore", "Gwalior", "Jabalpur", "Ujjain"],
+      "dishes": [
+        { "name": "Poha Jalebi", "desc": "Indore's iconic breakfast of fluffy poha with hot jalebis." },
+        { "name": "Dal Bafla", "desc": "Boiled-then-baked wheat dumplings dunked in ghee, with dal." },
+        { "name": "Bhutte ka Kees", "desc": "Grated corn cooked in milk with mild spices." },
+        { "name": "Bhopali Gosht Korma", "desc": "Rich mutton korma from the Nawabi kitchens of Bhopal." },
+        { "name": "Morena Gajak", "desc": "Crisp sesame-jaggery sweet from Morena, a winter treat.", "winter": true },
+        { "name": "Mawa Bati", "desc": "Khoya-stuffed sweet dumplings in sugar syrup." }
+      ] },
+    { "name": "Maharashtra", "type": "state", "capital": "Mumbai", "cities": ["Mumbai", "Pune", "Nagpur", "Nashik", "Kolhapur", "Aurangabad"],
+      "dishes": [
+        { "name": "Vada Pav", "desc": "Spiced potato fritter in a soft pav, Mumbai's favourite snack." },
+        { "name": "Misal Pav", "desc": "Fiery sprouted moth bean curry topped with farsan." },
+        { "name": "Puran Poli", "desc": "Sweet flatbread stuffed with chana dal and jaggery." },
+        { "name": "Pav Bhaji", "desc": "Buttery mashed vegetable curry with toasted pav." },
+        { "name": "Tilgul Ladoo", "desc": "Sesame-jaggery laddoos shared with 'tilgul ghya, god god bola'.", "winter": true },
+        { "name": "Bajra Bhakri with Pithla", "desc": "Millet flatbread with a quick gram-flour curry.", "winter": true }
+      ] },
+    { "name": "Manipur", "type": "state", "capital": "Imphal", "cities": ["Imphal", "Thoubal", "Churachandpur"],
+      "dishes": [
+        { "name": "Eromba", "desc": "Mashed vegetables with fermented fish and fiery chillies." },
+        { "name": "Chak-hao Kheer", "desc": "Purple black-rice pudding, rich and nutty.", "winter": true },
+        { "name": "Singju", "desc": "Crunchy salad of lotus stem, cabbage and roasted chickpea flour." },
+        { "name": "Kangshoi", "desc": "Light vegetable stew with dried fish." },
+        { "name": "Morok Metpa", "desc": "Fresh chilli chutney with fermented fish." }
+      ] },
+    { "name": "Meghalaya", "type": "state", "capital": "Shillong", "cities": ["Shillong", "Tura", "Cherrapunji"],
+      "dishes": [
+        { "name": "Jadoh", "desc": "Red rice cooked with pork and spices, a Khasi staple." },
+        { "name": "Dohneiiong", "desc": "Pork cooked with black sesame paste." },
+        { "name": "Tungrymbai", "desc": "Fermented soybean cooked with pork and sesame." },
+        { "name": "Pukhlein", "desc": "Sweet fried rice-flour and jaggery cakes." },
+        { "name": "Doh Khlieh", "desc": "Pork salad with onions and chillies." }
+      ] },
+    { "name": "Mizoram", "type": "state", "capital": "Aizawl", "cities": ["Aizawl", "Lunglei", "Champhai"],
+      "dishes": [
+        { "name": "Bai", "desc": "Gentle stew of greens, bamboo shoot and pork." },
+        { "name": "Vawksa Rep", "desc": "Smoked pork cooked with mustard greens." },
+        { "name": "Misa Mach Poora", "desc": "Grilled shrimp with lime and spices." },
+        { "name": "Koat Pitha", "desc": "Banana and rice-flour fritters." },
+        { "name": "Chhum Han", "desc": "Steamed vegetables in a light broth." }
+      ] },
+    { "name": "Nagaland", "type": "state", "capital": "Kohima", "cities": ["Kohima", "Dimapur", "Mokokchung"],
+      "dishes": [
+        { "name": "Smoked Pork with Bamboo Shoot", "desc": "Signature Naga dish of smoked pork and fermented bamboo." },
+        { "name": "Axone Pork", "desc": "Pork cooked with fermented soybean (axone)." },
+        { "name": "Galho", "desc": "Comforting rice and vegetable porridge.", "winter": true },
+        { "name": "Raja Mircha Chutney", "desc": "Fiery king chilli chutney." }
+      ] },
+    { "name": "Odisha", "type": "state", "capital": "Bhubaneswar", "cities": ["Bhubaneswar", "Cuttack", "Puri", "Rourkela", "Sambalpur"],
+      "dishes": [
+        { "name": "Dalma", "desc": "Lentils cooked with vegetables and a roasted cumin-chilli powder." },
+        { "name": "Chhena Poda", "desc": "Caramelised baked cottage-cheese dessert." },
+        { "name": "Pakhala Bhata", "desc": "Fermented water rice with fried vegetables." },
+        { "name": "Machha Besara", "desc": "Fish in a mustard paste gravy." },
+        { "name": "Manda Pitha", "desc": "Steamed rice dumplings with coconut-jaggery filling.", "winter": true },
+        { "name": "Rasagola", "desc": "Soft chhena balls in light syrup, offered at Puri." }
+      ] },
+    { "name": "Puducherry", "type": "ut", "capital": "Puducherry", "cities": ["Puducherry", "Karaikal", "Mahe", "Yanam"],
+      "dishes": [
+        { "name": "Kadugu Eral", "desc": "Prawns tempered with mustard seeds and curry leaves." },
+        { "name": "Puducherry Fish Curry", "desc": "Franco-Tamil fish curry with tamarind and coconut." },
+        { "name": "Assad", "desc": "Meat simmered in a mild coconut-milk curry, Creole style." },
+        { "name": "Bouillabaisse Puducherry", "desc": "French fish stew with a South Indian spice twist." }
+      ] },
+    { "name": "Punjab", "type": "state", "capital": "Chandigarh", "cities": ["Amritsar", "Ludhiana", "Jalandhar", "Patiala", "Bathinda"],
+      "dishes": [
+        { "name": "Sarson da Saag & Makki di Roti", "desc": "Slow-cooked mustard greens with maize flatbread and white butter.", "winter": true },
+        { "name": "Amritsari Kulcha", "desc": "Crisp stuffed tandoori bread with chole." },
+        { "name": "Pindi Chole", "desc": "Dark, tangy chickpeas cooked with tea and spices." },
+        { "name": "Gajrela", "desc": "Punjab's carrot and milk halwa for chilly evenings.", "winter": true },
+        { "name": "Punjabi Pinni", "desc": "Atta, ghee and gond laddoos for winter strength.", "winter": true },
+        { "name": "Amritsari Fish", "desc": "Gram-flour battered fried fish with ajwain." }
+      ] },
+    { "name": "Rajasthan", "type": "state", "capital": "Jaipur", "cities": ["Jaipur", "Jodhpur", "Udaipur", "Bikaner", "Ajmer", "Jaisalmer"],
+      "dishes": [
+        { "name": "Dal Baati Churma", "desc": "Baked wheat balls dunked in ghee, with dal and sweet churma." },
+        { "name": "Laal Maas", "desc": "Fiery red mutton curry with Mathania chillies." },
+        { "name": "Gatte ki Sabzi", "desc": "Gram-flour dumplings in a yogurt gravy." },
+        { "name": "Ker Sangri", "desc": "Desert berries and beans cooked with spices." },
+        { "name": "Bajre ki Raab", "desc": "Warm millet and buttermilk drink for winter mornings.", "winter": true },
+        { "name": "Ghevar", "desc": "Honeycomb-like sweet soaked in syrup, topped with rabri." }
+      ] },
+    { "name": "Sikkim", "type": "state", "capital": "Gangtok", "cities": ["Gangtok", "Namchi", "Pelling"],
+      "dishes": [
+        { "name": "Sikkimese Momos", "desc": "Steamed dumplings with a fiery tomato achar." },
+        { "name": "Gundruk Soup", "desc": "Fermented leafy-green soup, warming and tangy.", "winter": true },
+        { "name": "Phagshapa", "desc": "Pork strips stewed with radish and dried chillies." },
+        { "name": "Sel Roti", "desc": "Ring-shaped sweet rice bread made for Tihar." },
+        { "name": "Sha Phaley", "desc": "Crisp bread stuffed with spiced meat." }
+      ] },
+    { "name": "Tamil Nadu", "type": "state", "capital": "Chennai", "cities": ["Chennai", "Madurai", "Coimbatore", "Tiruchirappalli", "Salem"],
+      "dishes": [
+        { "name": "Sakkarai Pongal", "desc": "Sweet rice and moong cooked with jaggery and ghee for Pongal.", "winter": true },
+        { "name": "Ven Pongal", "desc": "Peppery rice-lentil porridge with cashews and ghee.", "winter": true },
+        { "name": "Chettinad Chicken", "desc": "Chicken in a bold roasted-spice gravy from Karaikudi." },
+        { "name": "Idli Sambar", "desc": "Soft steamed rice cakes with lentil-vegetable stew." },
+        { "name": "Kothu Parotta", "desc": "Shredded parotta tossed on a hot griddle with salna." },
+        { "name": "Rasam", "desc": "Peppery tamarind-tomato broth, the cure for every cold." }
+      ] },
+    { "name": "Telangana", "type": "state", "capital": "Hyderabad", "cities": ["Hyderabad", "Warangal", "Nizamabad", "Karimnagar"],
+      "dishes": [
+        { "name": "Hyderabadi Biryani", "desc": "Dum-cooked rice and meat layered with saffron and fried onions." },
+        { "name": "Sarva Pindi", "desc": "Crispy rice-flour pancake with peanuts and chillies." },
+        { "name": "Sakinalu", "desc": "Spiral sesame-rice crisps made for Sankranti.", "winter": true },
+        { "name": "Double ka Meetha", "desc": "Bread pudding soaked in saffron milk." },
+        { "name": "Pachi Pulusu", "desc": "Raw tamarind 'cold rasam' with onions." }
+      ] },
+    { "name": "Tripura", "type": "state", "capital": "Agartala", "cities": ["Agartala", "Udaipur", "Dharmanagar"],
+      "dishes": [
+        { "name": "Mui Borok", "desc": "Traditional Tripuri dishes built around fermented berma fish." },
+        { "name": "Chakhwi", "desc": "Bamboo shoot and pork stew with soda." },
+        { "name": "Wahan Mosdeng", "desc": "Pork salad with chillies and onions." },
+        { "name": "Gudok", "desc": "Vegetables and dry fish cooked in bamboo." }
+      ] },
+    { "name": "Uttar Pradesh", "type": "state", "capital": "Lucknow", "cities": ["Lucknow", "Varanasi", "Agra", "Kanpur", "Prayagraj", "Mathura"],
+      "dishes": [
+        { "name": "Malaiyyo", "desc": "Saffron milk froth set by winter dew, sold only in Varanasi winters.", "winter": true },
+        { "name": "Nimona", "desc": "Fresh green-pea curry from the winter harvest.", "winter": true },
+        { "name": "Galouti Kebab", "desc": "Melt-in-mouth minced meat kebabs of Lucknow." },
+        { "name": "Bedmi Puri Aloo", "desc": "Lentil-stuffed puris with spicy potato curry." },
+        { "name": "Tehri", "desc": "Spiced vegetable rice, UP's one-pot comfort." },
+        { "name": "Agra Petha", "desc": "Translucent ash-gourd candy from Agra." }
+      ] },
+    { "name": "Uttarakhand", "type": "state", "capital": "Dehradun", "cities": ["Dehradun", "Haridwar", "Rishikesh", "Nainital", "Almora"],
+      "dishes": [
+        { "name": "Kafuli", "desc": "Spinach and fenugreek greens thickened with rice paste." },
+        { "name": "Gahat ki Dal", "desc": "Horse-gram dal that keeps the hills warm.", "winter": true },
+        { "name": "Aloo ke Gutke", "desc": "Spiced potatoes with jakhya seeds." },
+        { "name": "Bal Mithai", "desc": "Almora's fudge coated with sugar balls." },
+        { "name": "Bhatt ki Churkani", "desc": "Black soybean curry from Kumaon." },
+        { "name": "Jhangora Kheer", "desc": "Barnyard-millet pudding." }
+      ] },
+    { "name": "West Bengal", "type": "state", "capital": "Kolkata", "cities": ["Kolkata", "Darjeeling", "Siliguri", "Durgapur", "Howrah"],
+      "dishes": [
+        { "name": "Shorshe Ilish", "desc": "Hilsa fish in a pungent mustard sauce." },
+        { "name": "Kosha Mangsho", "desc": "Slow-cooked spicy mutton, a Sunday ritual." },
+        { "name": "Nolen Gur Sandesh", "desc": "Sandesh sweetened with date-palm jaggery, only in winter.", "winter": true },
+        { "name": "Patishapta Pitha", "desc": "Crepes filled with coconut and jaggery for Poush Sankranti.", "winter": true },
+        { "name": "Luchi Alur Dom", "desc": "Puffed fried bread with spiced baby potatoes." },
+        { "name": "Rosogolla", "desc": "Spongy chhena balls in syrup." }
+      ] }
+  ]
+}

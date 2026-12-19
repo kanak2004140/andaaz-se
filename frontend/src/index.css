@@ -1,39 +1,44 @@
 @import "tailwindcss";
 
 @theme {
+  --font-display: "Rozha One", "Fraunces", serif;
   --font-serif: "Fraunces", ui-serif, Georgia, serif;
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-hindi: "Tiro Devanagari Hindi", "Noto Sans Devanagari", serif;
-  --font-hindi-sans: "Noto Sans Devanagari", "Inter", sans-serif;
+  --font-hand: "Kalam", "Noto Sans Devanagari", cursive;
+  --font-hindi: "Noto Sans Devanagari", "Inter", sans-serif;
 
-  --color-cream-50: #fffcf6;
-  --color-cream-100: #fff8ee;
-  --color-cream-200: #fbeedb;
-  --color-cream-300: #f4dfc0;
-  --color-saffron-300: #ffc27a;
-  --color-saffron-400: #f9a440;
-  --color-saffron-500: #f28c28;
-  --color-saffron-600: #e0701a;
-  --color-chili-400: #e0563d;
-  --color-chili-500: #c2341d;
-  --color-chili-600: #9e2a17;
-  --color-chili-700: #7a1f10;
-  --color-turmeric-400: #f5b700;
-  --color-cardamom-500: #5e7d4a;
-  --color-cardamom-100: #e6eedc;
-  --color-ink-900: #2b1a10;
-  --color-ink-700: #4a3020;
-  --color-ink-500: #7a5c48;
-  --color-ink-300: #b39a86;
+  --color-cream-50: #fffbf5;
+  --color-cream-100: #fff6ec;
+  --color-cream-200: #fbe9d4;
+  --color-cream-300: #f1d6b5;
+  --color-saffron-200: #fcd3ad;
+  --color-saffron-300: #f8b57a;
+  --color-saffron-400: #f0913f;
+  --color-saffron-500: #e8711a;
+  --color-saffron-600: #cf5d17;
+  --color-saffron-700: #b4441c;
+  --color-chili-400: #d2552c;
+  --color-chili-500: #b4441c;
+  --color-chili-600: #963515;
+  --color-chili-700: #73280f;
+  --color-turmeric-400: #f2b33d;
+  --color-cardamom-500: #4f7a3a;
+  --color-cardamom-100: #e4edd9;
+  --color-indigo-ink: #2f3e66;
+  --color-ink-900: #2b1d12;
+  --color-ink-700: #4b3424;
+  --color-ink-500: #7d6150;
+  --color-ink-300: #b8a08c;
 
-  --shadow-soft: 0 1px 2px rgb(74 48 32 / 0.06), 0 8px 24px -6px rgb(122 31 16 / 0.12);
-  --shadow-lift: 0 2px 4px rgb(74 48 32 / 0.06), 0 18px 40px -10px rgb(122 31 16 / 0.22);
+  --shadow-soft: 0 1px 2px rgb(43 29 18 / 0.06), 0 8px 24px -8px rgb(180 68 28 / 0.18);
+  --shadow-lift: 0 2px 4px rgb(43 29 18 / 0.06), 0 22px 44px -14px rgb(180 68 28 / 0.32);
+  --shadow-paper: 0 1px 0 rgb(255 255 255 / 0.8) inset, 0 1px 2px rgb(43 29 18 / 0.08), 0 12px 28px -14px rgb(43 29 18 / 0.25);
 
   --animate-fade-up: fade-up 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   --animate-pulse-ring: pulse-ring 1.8s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
   --animate-steam: steam 3.2s ease-in-out infinite;
-  --animate-fall: fall linear infinite;
   --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-spin-slow: spin 60s linear infinite;
 
   @keyframes fade-up {
     from { opacity: 0; transform: translateY(12px); }
@@ -48,45 +53,48 @@
     30% { opacity: 0.7; }
     100% { transform: translateY(-22px) scaleX(1.3); opacity: 0; }
   }
-  @keyframes fall {
-    0% { transform: translate3d(0, -10vh, 0) rotate(0deg); }
-    100% { transform: translate3d(30px, 110vh, 0) rotate(300deg); }
-  }
   @keyframes shimmer {
     from { background-position: -200% 0; }
     to { background-position: 200% 0; }
   }
 }
 
-html { -webkit-tap-highlight-color: transparent; scroll-behavior: smooth; }
+html { -webkit-tap-highlight-color: transparent; }
+body { overflow-x: clip; }
 body {
   @apply bg-cream-100 text-ink-900 font-sans antialiased;
+  /* paper grain + warm light */
   background-image:
-    radial-gradient(circle at 12% 8%, rgb(249 164 64 / 0.14), transparent 40%),
-    radial-gradient(circle at 92% 30%, rgb(194 52 29 / 0.08), transparent 45%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cg fill='none' stroke='%23e0701a' stroke-opacity='0.06' stroke-width='1.2'%3E%3Ccircle cx='40' cy='40' r='10'/%3E%3Cpath d='M40 22v-8M40 66v-8M22 40h-8M66 40h-8M27 27l-6-6M59 59l-6-6M53 27l6-6M21 59l6-6'/%3E%3C/g%3E%3C/svg%3E");
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .3 0 0 0 0 .18 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(ellipse at 10% 0%, rgb(232 113 26 / 0.10), transparent 50%),
+    radial-gradient(ellipse at 100% 40%, rgb(242 179 61 / 0.10), transparent 45%);
   background-attachment: fixed;
 }
 
-.font-hindi { font-family: var(--font-hindi); }
-.hindi-sans { font-family: var(--font-hindi-sans); }
+::selection { background: rgb(232 113 26 / 0.25); }
+
+.hindi { font-family: var(--font-hindi); }
 
 @utility card {
-  @apply bg-cream-50 rounded-3xl shadow-soft border border-cream-300/70;
+  @apply bg-cream-50 rounded-[1.75rem] shadow-paper border border-cream-300/80;
 }
 @utility input {
-  @apply w-full rounded-2xl border border-cream-300 bg-white/80 px-4 py-3 text-base text-ink-900
+  @apply w-full rounded-2xl border border-cream-300 bg-white/85 px-4 py-3 text-base text-ink-900
          placeholder:text-ink-300 outline-none transition
          focus:border-saffron-500 focus:ring-4 focus:ring-saffron-300/40;
 }
 @utility btn {
   @apply inline-flex items-center justify-center gap-2 rounded-full font-semibold transition
-         active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none
+         active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none cursor-pointer
          focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-saffron-300/60;
 }
 @utility btn-primary {
-  @apply btn px-6 py-3.5 text-white bg-linear-to-br from-saffron-500 to-chili-500
-         shadow-[0_10px_24px_-8px_rgb(194_52_29/0.6)] hover:shadow-[0_14px_30px_-8px_rgb(194_52_29/0.7)] hover:brightness-105;
+  @apply btn px-6 py-3.5 text-white bg-saffron-500 hover:bg-saffron-600
+         shadow-[0_10px_24px_-10px_rgb(180_68_28/0.8),inset_0_-3px_0_rgb(180_68_28/0.55)];
+}
+@utility btn-deep {
+  @apply btn px-6 py-3.5 text-cream-50 bg-saffron-700 hover:bg-chili-600
+         shadow-[0_10px_24px_-10px_rgb(115_40_15/0.8),inset_0_-3px_0_rgb(0_0_0/0.18)];
 }
 @utility btn-ghost {
   @apply btn px-4 py-2.5 text-ink-700 bg-white/70 border border-cream-300 hover:bg-white hover:border-saffron-400;
@@ -94,10 +102,30 @@ body {
 @utility chip {
   @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium;
 }
+@utility eyebrow {
+  @apply font-hand text-saffron-700 text-lg leading-none;
+}
+
+/* hand-drawn underline swash under display headings */
+.swash { position: relative; display: inline-block; }
+.swash::after {
+  content: ""; position: absolute; left: -2%; right: -2%; bottom: -0.28em; height: 0.42em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 20' preserveAspectRatio='none'%3E%3Cpath d='M2 14 C 40 4, 80 18, 120 9 S 180 6, 198 12' fill='none' stroke='%23E8711A' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center / 100% 100%;
+  pointer-events: none;
+}
+
+/* index-card ruled lines */
+.ruled {
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 31px, rgb(180 68 28 / 0.10) 31px, rgb(180 68 28 / 0.10) 32px);
+}
+
 .shimmer-bar {
   background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.65), transparent);
   background-size: 200% 100%;
 }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
@@ -108,7 +136,5 @@ body {
   body { background: white !important; }
   .no-print { display: none !important; }
   .card { box-shadow: none !important; border: none !important; background: white !important; }
-  .print-area { padding: 0 !important; }
-  details.transcript { display: none !important; }
   a { color: inherit; text-decoration: none; }
 }

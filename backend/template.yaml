@@ -57,6 +57,33 @@ Resources:
         - AttributeName: id
           KeyType: HASH
 
+  CommunityTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: AndaazSeCommunity
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+        - { AttributeName: feed_pk, AttributeType: S }
+        - { AttributeName: state, AttributeType: S }
+        - { AttributeName: created_at, AttributeType: N }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        # Sparse indexes: only community posts carry feed_pk/state.
+        - IndexName: feed
+          KeySchema:
+            - { AttributeName: feed_pk, KeyType: HASH }
+            - { AttributeName: created_at, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: byState
+          KeySchema:
+            - { AttributeName: state, KeyType: HASH }
+            - { AttributeName: created_at, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+
   # ---------- Compute ----------
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -64,11 +91,12 @@ Resources:
       FunctionName: andaaz-se-api
       CodeUri: src/
       Handler: app.handler
-      Description: Andaaz Se single API (upload_url, start, status, list, get)
+      Description: Andaaz Se single API (recipes, dish info, Polly, Translate, community)
       Environment:
         Variables:
           BUCKET_NAME: !Ref AudioBucket
           TABLE_NAME: !Ref RecipesTable
+          COMMUNITY_TABLE: !Ref CommunityTable
           MODEL_ID: !Ref ModelId
       FunctionUrlConfig:
         AuthType: NONE
@@ -82,6 +110,8 @@ Resources:
         # only our transcription jobs, and only the one Bedrock model.
         - DynamoDBCrudPolicy:
             TableName: !Ref RecipesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CommunityTable
         - Statement:
             - Sid: AudioAndTranscriptObjects
               Effect: Allow
@@ -100,6 +130,14 @@ Resources:
                 - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${ModelId}"
                 - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/${ModelId}"
                 - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
+            - Sid: PollyReadAloud
+              Effect: Allow
+              Action: [polly:SynthesizeSpeech]
+              Resource: "*"   # Polly does not support resource-level permissions
+            - Sid: TranslateRecipes
+              Effect: Allow
+              Action: [translate:TranslateText]
+              Resource: "*"   # TranslateText does not support resource-level permissions
 
   ApiFunctionLogs:
     Type: AWS::Logs::LogGroup
@@ -115,3 +153,5 @@ Outputs:
     Value: !Ref AudioBucket
   TableName:
     Value: !Ref RecipesTable
+  CommunityTableName:
+    Value: !Ref CommunityTable
