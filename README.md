@@ -6,7 +6,7 @@ Record a family elder explaining a dish in Hindi, English or Hinglish. Andaaz Se
 
 > Built for **WeMakeDevs × AWS Winter Hacks**, for the winter and festive season, when the gajar ka halwa, sarson ka saag, litti chokha and tilgul come out.
 
-**Live app:** https://main.d38fyhrw2f0des.amplifyapp.com
+**Live app:** https://main.d38fyhrw2f0des.amplifyapp.com · **Android app:** built from the same code with Capacitor ([build steps](#android-app))
 
 ---
 
@@ -122,6 +122,9 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 │       │                      # Waveform, Progress, ShareDialog, Patterns (rangoli/spice SVGs), Layout
 │       ├── data/              # regional_dishes.json (36 states/UTs), india_states.geo.json
 │       └── lib/               # dish search, quantity scaling, shop links, recipe view hook
+│   ├── android/               # Capacitor Android project (com.andaazse.app)
+│   ├── assets/                # app icon + splash sources (make-icons.mjs renders them)
+│   └── capacitor.config.json
 └── scripts/
     ├── deploy.sh              # SAM deploy -> build -> Amplify zip deploy (+ SPA rewrites)
     ├── test_api.py            # end-to-end test of every action against the live API
@@ -131,7 +134,7 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 
 ## Setup and deploy
 
-**Prerequisites:** Node 20 or later, Python 3.12, AWS CLI v2, AWS SAM CLI, and AWS credentials (`aws configure`, region `ap-south-1`, Asia Pacific (Mumbai)).
+**Prerequisites:** Node 22.22 or later, Python 3.12, AWS CLI v2, AWS SAM CLI, and AWS credentials (`aws configure`, region `ap-south-1`, Asia Pacific (Mumbai)).
 On an AWS **Free-plan** account, also put a free Google AI Studio key in `backend/.gemini_key`. `deploy.sh` passes it to the stack, and it's used only when Transcribe or Bedrock refuse.
 
 ```bash
@@ -146,6 +149,26 @@ Manual equivalent:
 cd backend && sam build && sam deploy           # prints FunctionUrl
 cd ../frontend && echo "VITE_API_URL=<FunctionUrl>" > .env
 npm install && npm run build                    # dist/ is zipped and deployed to Amplify
+```
+
+### Android app
+
+The same React build runs as a native Android app through [Capacitor](https://capacitorjs.com). It talks to the same Lambda, so `frontend/.env` must hold `VITE_API_URL` before you build. You need Android Studio (or the Android SDK) and JDK 21.
+
+```bash
+cd frontend
+npm run android                         # vite build + copy into the Android project
+cd android && ./gradlew assembleDebug   # APK: android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Or open `frontend/android` in Android Studio and press Run. For the Play Store, use **Build → Generate Signed App Bundle** with your own upload keystore (never commit it).
+
+The app asks for microphone access for recording. Its header and bottom nav respect the status bar and gesture bar on edge-to-edge screens.
+
+To change the icon or splash, edit `frontend/assets/make-icons.mjs`, then:
+
+```bash
+node assets/make-icons.mjs && npx capacitor-assets generate --android
 ```
 
 **Tests and demo data**
