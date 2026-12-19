@@ -1,0 +1,21 @@
+# Dependencies & builds
+node_modules/
+frontend/dist/
+*.zip
+backend/.aws-sam/
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

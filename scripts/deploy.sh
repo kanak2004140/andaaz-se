@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# One-command deploy: backend (SAM) -> frontend build -> Amplify Hosting (manual zip deploy).
+# Usage: bash scripts/deploy.sh [backend|frontend|all]   (default: all)
+set -euo pipefail
+
+REGION=us-east-1
+STACK=andaaz-se
+APP_NAME=andaaz-se
+BRANCH=main
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WHAT="${1:-all}"
+
+# Windows installs (no-op elsewhere)
+export PATH="$PATH:/c/Users/$USERNAME/AppData/Local/Programs/Amazon/AWSCLIV2:/c/Program Files/Amazon/AWSCLIV2:/c/Program Files/Amazon/AWSSAMCLI/bin:$HOME/AppData/Local/Programs/Python/Python312"
+SAM=sam; command -v sam >/dev/null 2>&1 || SAM=sam.cmd
+PY=python; command -v python >/dev/null 2>&1 || PY=python3
+
+deploy_backend() {
+  echo "==> SAM build + deploy ($STACK)"
+  cd "$ROOT/backend"
+  $SAM build
+  $SAM deploy --no-confirm-changeset --no-fail-on-empty-changeset
+}
+
+function_url() {
+  aws cloudformation describe-stacks --region $REGION --stack-name $STACK \
+    --query "Stacks[0].Outputs[?OutputKey=='FunctionUrl'].OutputValue" --output text
+}
+
+deploy_frontend() {
+  local url; url="$(function_url)"
+  echo "==> API: $url"
+  cd "$ROOT/frontend"
+  echo "VITE_API_URL=$url" > .env
+  [ -d node_modules ] || npm install --no-audit --no-fund
+  npm run build
+
+  echo "==> Zipping dist"
+  local zip="$ROOT/frontend/dist.zip"
+  rm -f "$zip"
+  "$PY" - "$ROOT/frontend/dist" "$zip" <<'EOF'
+import os, sys, zipfile
+src, out = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    for base, _, files in os.walk(src):
+        for f in files:
+            full = os.path.join(base, f)
+            z.write(full, os.path.relpath(full, src).replace(os.sep, "/"))
+EOF
+
+  echo "==> Amplify app"
+  local app_id
+  app_id="$(aws amplify list-apps --region $REGION --query "apps[?name=='$APP_NAME'].appId | [0]" --output text)"
+  if [ -z "$app_id" ] || [ "$app_id" = "None" ]; then
+    app_id="$(aws amplify create-app --region $REGION --name $APP_NAME --platform WEB \
+      --query app.appId --output text)"
+    echo "   created app $app_id"
+  fi
+  aws amplify get-branch --region $REGION --app-id "$app_id" --branch-name $BRANCH >/dev/null 2>&1 || \
+    aws amplify create-branch --region $REGION --app-id "$app_id" --branch-name $BRANCH --stage PRODUCTION >/dev/null
+
+  echo "==> Uploading build"
+  local dep job upload
+  dep="$(aws amplify create-deployment --region $REGION --app-id "$app_id" --branch-name $BRANCH --output json)"
+  job="$(echo "$dep" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["jobId"])')"
+  upload="$(echo "$dep" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["zipUploadUrl"])')"
+  curl -sS --fail -X PUT -H "Content-Type: application/zip" --data-binary "@$zip" "$upload"
+  aws amplify start-deployment --region $REGION --app-id "$app_id" --branch-name $BRANCH --job-id "$job" >/dev/null
+
+  local status=PENDING
+  for _ in $(seq 1 60); do
+    status="$(aws amplify get-job --region $REGION --app-id "$app_id" --branch-name $BRANCH --job-id "$job" \
+      --query job.summary.status --output text)"
+    case "$status" in SUCCEED|FAILED|CANCELLED) break ;; esac
+    sleep 5
+  done
+  echo "   deployment $job: $status"
+  rm -f "$zip"
+  [ "$status" = "SUCCEED" ] || exit 1
+  echo
+  echo "LIVE: https://$BRANCH.$app_id.amplifyapp.com"
+}
+
+case "$WHAT" in
+  backend) deploy_backend ;;
+  frontend) deploy_frontend ;;
+  all) deploy_backend; deploy_frontend ;;
+  *) echo "usage: $0 [backend|frontend|all]"; exit 1 ;;
+esac

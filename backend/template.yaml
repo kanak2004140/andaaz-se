@@ -1,0 +1,117 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Andaaz Se - Family Recipe Saver. Voice notes from elders -> Amazon Transcribe ->
+  Amazon Bedrock (Nova Lite) -> clean recipes saved in a DynamoDB "Family Cookbook".
+
+Parameters:
+  ModelId:
+    Type: String
+    Default: amazon.nova-lite-v1:0
+    Description: Bedrock model used to turn transcripts into recipes.
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 60
+    MemorySize: 512
+    Architectures: [arm64]
+
+Resources:
+  # ---------- Storage ----------
+  AudioBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [PUT, GET]
+            AllowedOrigins: ["*"]
+            AllowedHeaders: ["*"]
+            ExposedHeaders: [ETag]
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  RecipesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: AndaazSeRecipes
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  # ---------- Compute ----------
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: andaaz-se-api
+      CodeUri: src/
+      Handler: app.handler
+      Description: Andaaz Se single API (upload_url, start, status, list, get)
+      Environment:
+        Variables:
+          BUCKET_NAME: !Ref AudioBucket
+          TABLE_NAME: !Ref RecipesTable
+          MODEL_ID: !Ref ModelId
+      FunctionUrlConfig:
+        AuthType: NONE
+        Cors:
+          AllowOrigins: ["*"]
+          AllowMethods: [POST]
+          AllowHeaders: [content-type]
+          MaxAge: 86400
+      Policies:
+        # Least privilege: only this table, this bucket's two prefixes,
+        # only our transcription jobs, and only the one Bedrock model.
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RecipesTable
+        - Statement:
+            - Sid: AudioAndTranscriptObjects
+              Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource:
+                - !Sub "${AudioBucket.Arn}/audio/*"
+                - !Sub "${AudioBucket.Arn}/transcripts/*"
+            - Sid: TranscribeJobs
+              Effect: Allow
+              Action: [transcribe:StartTranscriptionJob, transcribe:GetTranscriptionJob]
+              Resource: !Sub "arn:${AWS::Partition}:transcribe:${AWS::Region}:${AWS::AccountId}:transcription-job/andaaz-*"
+            - Sid: BedrockNovaLite
+              Effect: Allow
+              Action: [bedrock:InvokeModel]
+              Resource:
+                - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${ModelId}"
+                - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/${ModelId}"
+                - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
+
+  ApiFunctionLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/andaaz-se-api
+      RetentionInDays: 14
+
+Outputs:
+  FunctionUrl:
+    Description: Public API endpoint (Lambda Function URL)
+    Value: !GetAtt ApiFunctionUrl.FunctionUrl
+  BucketName:
+    Value: !Ref AudioBucket
+  TableName:
+    Value: !Ref RecipesTable
