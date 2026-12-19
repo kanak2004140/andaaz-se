@@ -63,6 +63,8 @@ New AWS accounts on the **Free plan** can't call Amazon Transcribe, Amazon Trans
 | Translation | Amazon Translate | MyMemory (keyless), then Gemini |
 | Read aloud | **Amazon Polly** (works on the Free plan) | — |
 
+**Live deployment status (20 Dec 2026):** the account is now on the paid plan. Amazon Transcribe, Amazon Translate and Amazon Polly serve the live app. Amazon Bedrock still has a 0 on-demand quota for Nova Lite on this new account (the AWS default is 4M tokens/min), so Gemini writes the recipe JSON until AWS lifts the limit. No code change is needed when it does.
+
 A refusal is remembered per Lambda container for 10 minutes, so there's no wasted round-trip. Each recipe records which engine wrote it (`ai_engine`). The moment the account is upgraded, everything runs on AWS again with no code change. The Gemini key is an optional `NoEcho` SAM parameter read from the untracked `backend/.gemini_key` file, so it never goes into git.
 
 ### One Lambda, one endpoint

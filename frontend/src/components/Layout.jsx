@@ -67,7 +67,7 @@ export default function Layout({ children }) {
             <br />
             Amplify · Lambda · S3 · Transcribe · Bedrock · Polly · Translate · DynamoDB
             <br />
-            <span className="text-xs text-ink-300">Free Gemini / MyMemory fallback when AWS AI is unavailable</span>
+            <span className="text-xs text-ink-300">Transcribe, Translate &amp; Polly on AWS · Gemini writes recipes until Bedrock access opens</span>
           </p>
         </div>
       </footer>
