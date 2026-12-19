@@ -1,12 +1,12 @@
-# Andaaz Se · अंदाज़ से
+# Andaaz Se – Bharat ka Family Cookbook · अंदाज़ से
 
 **Dadi ki awaaz se, saaf recipe tak.** *(From Grandma's voice to a clean recipe.)*
 
-Record a family elder explaining a dish in Hindi, English or Hinglish. Andaaz Se transcribes it, turns it into a clean recipe with real quantities while keeping the elder's own words next to each one, and saves it to a shared **Family Cookbook**.
+Record a family elder explaining a dish in Hindi, English or Hinglish. Andaaz Se transcribes it and turns it into a clean recipe with real quantities, keeping the elder's own words beside each one. You can then cook it step by step with a Hindi voice reading aloud, read it in six Indian languages, buy the ingredients, and share it with home cooks across India.
 
-> Built for **WeMakeDevs × AWS Winter Hacks**, for the winter and festive season, when the gajar ka halwa, sarson ka saag and gond ke laddoo come out.
+> Built for **WeMakeDevs × AWS Winter Hacks**, for the winter and festive season, when the gajar ka halwa, sarson ka saag, litti chokha and tilgul come out.
 
-**Live app:** LIVE_URL_PLACEHOLDER
+**Live app:** https://main.d3bxhtgfqt97a8.amplifyapp.com
 
 ---
 
@@ -20,120 +20,137 @@ Most Indian family recipes have never been written down. They live in our grandm
 
 Ask for a written recipe and you get a shrug: *"Arre, bas andaaz se."* When that person is gone, the recipe goes with them. Every winter, families try to recreate Nani's halwa and it never tastes quite right.
 
-## The solution
+## What Andaaz Se does
 
-1. **Record or upload.** Hand your phone to Dadi and let her talk the way she always does. WhatsApp voice notes work too.
-2. **Listen.** **Amazon Transcribe** detects whether she is speaking Hindi or English and transcribes the recording.
-3. **Write.** **Amazon Bedrock** (Amazon Nova Lite) converts the transcript into a structured recipe. *"Ek mutthi kaju"* becomes **¼ cup (~30 g) cashews**, and the original *"ek mutthi"* stays beside it in italics. The page also keeps her tips and a one-line story about the dish.
-4. **Keep.** The recipe goes into the **Family Cookbook** (DynamoDB). You can tick off ingredients while cooking, play back her original voice, share it on WhatsApp, copy it, or print it.
+| | Feature | How it works |
+|---|---|---|
+| 🎙️ | **Record → Recipe** | A live waveform shows while recording (MediaRecorder; webm, or mp4 on Safari). You can also upload a voice note. **Amazon Transcribe** identifies Hindi or English, then **Amazon Bedrock** (Nova Lite) turns *"ek mutthi kaju"* into **¼ cup (~30 g) cashews** and keeps the original phrase in handwriting style beside it |
+| 🗺️ | **Explore India** | An interactive SVG map of all 28 states and 8 UTs (d3-geo with open GeoJSON). Hover to highlight a state, click to see 4–6 famous dishes, with winter specials tagged (190 dishes in all) |
+| 🔎 | **Search** | Search by dish, state or city ("litti", "Pune", "Kerala"). Each dish page has a short story, an **AI reference recipe** (Bedrock, cached in DynamoDB) and a *"Record your family's version"* button |
+| 🛒 | **Shopping list** | A servings scaler rescales every quantity (including fractions like ½ and ranges like 150–200 g). "Buy on" opens plain search links on Zepto, Blinkit, BigBasket, Flipkart and Amazon Fresh. You can copy the list or send it on WhatsApp |
+| 👩‍🍳 | **Cook Mode** | Full screen, one step at a time, swipe or arrow keys, keeps the screen awake. Steps are **read aloud by Amazon Polly** (Hindi neural voice *Kajal*, translated on the fly with Amazon Translate) or in Indian English. Auto-read is optional |
+| 🔊 | **Original voice** | Every family recipe keeps the elder's recording, played back from S3 through a presigned URL |
+| 🌐 | **Translate** | **Amazon Translate** renders any recipe in Hindi, English, Bengali, Tamil, Marathi or Punjabi. Translations are cached in DynamoDB, and the elder's original phrases are never translated |
+| 🤝 | **Community Kitchen** | Share a recipe with your state and city. The feed can be filtered by state (DynamoDB GSI), and people can leave comments and "I tried this ❤️" reactions. No login needed, just a name |
+| 📤 | **Share** | WhatsApp, copy, print-friendly layout, and deep links (`/recipe/<id>`) |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    U["👵 Family member<br/>(browser / phone)"] -->|React + Vite + Tailwind| A["AWS Amplify Hosting"]
-    U -->|"POST JSON {action}"| L["AWS Lambda<br/>Python 3.12<br/>Function URL"]
-    U -->|"presigned PUT<br/>audio/{id}.webm"| S3[("Amazon S3<br/>audio + transcripts")]
-    L -->|presigned URLs| S3
+    U["👵 Family<br/>browser / phone"] -->|"React + Vite + Tailwind<br/>react-router, Framer Motion"| A["AWS Amplify Hosting"]
+    U -->|"POST {action}"| L["AWS Lambda<br/>Python 3.12<br/>Function URL"]
+    U -->|"presigned PUT / GET<br/>audio/{id}"| S3[("Amazon S3<br/>audio + transcripts")]
     L -->|"StartTranscriptionJob<br/>IdentifyLanguage hi-IN / en-IN"| T["Amazon Transcribe"]
-    T -->|"reads audio,<br/>writes transcripts/{id}.json"| S3
+    T <-->|"audio in,<br/>transcripts/{id}.json out"| S3
     L -->|"Converse API<br/>amazon.nova-lite-v1:0"| B["Amazon Bedrock"]
-    L <-->|recipes, status| D[("Amazon DynamoDB<br/>AndaazSeRecipes")]
+    L -->|"SynthesizeSpeech<br/>Kajal (neural)"| P["Amazon Polly"]
+    L -->|"TranslateText<br/>hi · bn · ta · mr · pa"| TR["Amazon Translate"]
+    L <--> D1[("DynamoDB<br/>AndaazSeRecipes")]
+    L <--> D2[("DynamoDB<br/>AndaazSeCommunity<br/>GSIs: feed, byState")]
 ```
 
-**Request flow**
+### One Lambda, one endpoint
 
-| Step | Action | What happens |
-|---|---|---|
-| 1 | `upload_url` | Lambda creates a recipe id, stores `UPLOADING` in DynamoDB, and returns a presigned S3 PUT URL |
-| 2 | *(browser)* | The audio uploads directly to S3 and never passes through Lambda |
-| 3 | `start` | Lambda starts Transcribe job `andaaz-{id}` with automatic language identification. Status becomes `TRANSCRIBING` |
-| 4 | `status` (polled every 4 s) | When Transcribe finishes, Lambda reads the transcript and calls Bedrock (Nova Lite), which returns strict JSON. Lambda parses it robustly and saves the recipe as `DONE` |
-| 5 | `list` / `get` | Read the Family Cookbook, newest first |
+Every request is a `POST` with a JSON body `{"action": ...}`:
 
-A conditional write in DynamoDB stops two overlapping polls from both calling Bedrock for the same recipe.
+| Action | What happens |
+|---|---|
+| `upload_url` | Creates a recipe id with status `UPLOADING` and returns a presigned S3 PUT URL. The audio goes straight from the browser to S3 |
+| `start` | Starts Transcribe job `andaaz-{id}` with automatic language identification (`hi-IN`, `en-IN`) |
+| `status` | Polled every 4 s. It moves through `TRANSCRIBING`, then `WRITING` (Bedrock returns strict JSON, parsed robustly), then `DONE`. A conditional write stops overlapping polls from both calling Bedrock |
+| `list` / `get` | Family Cookbook, newest first; a single recipe with a presigned audio URL |
+| `dish_info` | Story plus reference recipe for a regional dish from Bedrock, cached as `DISH#slug` |
+| `speak` | Polly MP3 (base64) for one Cook Mode step. For the Hindi voice, the step is first translated with Amazon Translate |
+| `translate` | Translates a whole recipe in parallel with Amazon Translate, cached per language on the item |
+| `share` / `feed` / `post` | Community posts in single-table design: `POST#id / META`. Sparse GSIs `feed` (all of India) and `byState` |
+| `comment` / `react` | `POST#id / COMMENT#ts` items; atomic `ADD` counters for comments and "I tried this" |
 
 ## AWS services used
 
-| Service | Role in Andaaz Se |
+| Service | Role |
 |---|---|
-| **AWS Amplify Hosting** | Hosts the React single-page app on a global CDN with HTTPS |
+| **AWS Amplify Hosting** | Hosts the React SPA on a global CDN with HTTPS and SPA rewrite rules |
 | **AWS Lambda** (+ Function URL) | One Python 3.12 function serves the whole API. No API Gateway needed |
-| **Amazon S3** | Stores voice recordings (uploaded through presigned PUT URLs) and Transcribe output; encrypted, all public access blocked |
-| **Amazon Transcribe** | Speech to text with `IdentifyLanguage` across `hi-IN` and `en-IN`, which handles Hinglish |
-| **Amazon Bedrock** | `amazon.nova-lite-v1:0` through the Converse API turns vague amounts into measured quantities |
-| **Amazon DynamoDB** | Table `AndaazSeRecipes` (on-demand) holds recipes, transcripts and status |
-| **AWS SAM / CloudFormation** | Infrastructure as code for the whole backend, with least-privilege IAM |
-| **Amazon Polly** | *(dev tooling)* Generates realistic Hindi test recordings for the end-to-end tests |
+| **Amazon S3** | Voice recordings (presigned PUT and GET) and Transcribe output; encrypted, all public access blocked |
+| **Amazon Transcribe** | Speech to text with `IdentifyLanguage` across Hindi and Indian English, which handles Hinglish |
+| **Amazon Bedrock** | `amazon.nova-lite-v1:0` through the Converse API: vague amounts become measured quantities; dish stories and reference recipes |
+| **Amazon Polly** | Cook Mode read-aloud with the *Kajal* neural voice (hi-IN and en-IN); also generates the Hindi test and seed recordings |
+| **Amazon Translate** | Recipes in 6 Indian languages; Hindi narration for Cook Mode |
+| **Amazon DynamoDB** | `AndaazSeRecipes` (recipes, transcripts, translations) and `AndaazSeCommunity` (dish cache, posts, comments) with two GSIs |
+| **AWS SAM / CloudFormation** | All infrastructure as code (`backend/template.yaml`) |
 | **Amazon CloudWatch Logs** | Lambda logs, kept for 14 days |
 
-**Least-privilege IAM.** The Lambda role can only: read and write items in its own table; `GetObject` and `PutObject` under `audio/*` and `transcripts/*` in its own bucket; start and read Transcribe jobs named `andaaz-*`; and invoke the Nova Lite model.
+**Least-privilege IAM.** The Lambda role can only:
+- read and write its two tables;
+- `GetObject` and `PutObject` under `audio/*` and `transcripts/*`;
+- start and read Transcribe jobs named `andaaz-*`;
+- invoke the Nova Lite model;
+- call `polly:SynthesizeSpeech` and `translate:TranslateText`. Neither of these supports resource-level scoping.
 
 ## Project structure
 
 ```
 .
 ├── backend/
-│   ├── template.yaml        # SAM: S3, DynamoDB, Lambda + Function URL, IAM
-│   ├── samconfig.toml       # non-interactive deploy config (stack: andaaz-se)
-│   └── src/app.py           # the whole API (upload_url, start, status, list, get)
-├── frontend/                # React + Vite + Tailwind v4
+│   ├── template.yaml          # SAM: S3, 2× DynamoDB (+GSIs), Lambda + Function URL, IAM
+│   ├── samconfig.toml         # non-interactive deploy (stack: andaaz-se)
+│   └── src/app.py             # the whole API (13 actions)
+├── frontend/                  # React 19 + Vite + Tailwind v4 + react-router + Framer Motion + d3-geo
 │   └── src/
-│       ├── App.jsx          # hero, tabs, cookbook/recipe routing (?r=<id> share links)
-│       ├── useRecorder.js   # MediaRecorder (webm, mp4 fallback for Safari) + level meter
-│       └── components/      # NewRecipe, Progress, RecipeCard, Cookbook
+│       ├── pages/             # Home, Explore, Dish, Record, Recipe, CookMode, Cookbook, Community, Post
+│       ├── components/        # IndiaMap, SearchBox, RecipeParts (scaler, translate, shopping list),
+│       │                      # Waveform, Progress, ShareDialog, Patterns (rangoli/spice SVGs), Layout
+│       ├── data/              # regional_dishes.json (36 states/UTs), india_states.geo.json
+│       └── lib/               # dish search, quantity scaling, shop links, recipe view hook
 └── scripts/
-    ├── deploy.sh            # one command: SAM deploy -> build -> Amplify deploy
-    ├── test_api.py          # end-to-end test against the live API (Polly audio)
-    └── recipes_voice.py     # spoken Hindi recipe scripts used for test/seed audio
+    ├── deploy.sh              # SAM deploy -> build -> Amplify zip deploy (+ SPA rewrites)
+    ├── test_api.py            # end-to-end test of every action against the live API
+    ├── seed.py                # seeds recipes + community posts through the real pipeline
+    └── recipes_voice.py       # spoken Hindi recipe scripts (Polly voice Kajal)
 ```
 
 ## Setup and deploy
 
-**Prerequisites:** Node 20 or later, Python 3.12, AWS CLI v2, AWS SAM CLI, and AWS credentials (`aws configure`, region `us-east-1`). Your account needs access to **Amazon Nova Lite** enabled in Bedrock.
+**Prerequisites:** Node 20 or later, Python 3.12, AWS CLI v2, AWS SAM CLI, and AWS credentials (`aws configure`, region `us-east-1`). The account must be on the **Paid plan**, because AWS Free-plan accounts can't call Transcribe, Translate or Bedrock.
 
 ```bash
-# Everything: backend + frontend + Amplify
-bash scripts/deploy.sh
+bash scripts/deploy.sh                  # backend + frontend + Amplify, prints the live URL
+bash scripts/deploy.sh backend          # or just one half
+bash scripts/deploy.sh frontend
+```
 
-# Or step by step
+Manual equivalent:
+
+```bash
 cd backend && sam build && sam deploy           # prints FunctionUrl
-cd ../frontend
-echo "VITE_API_URL=<FunctionUrl>" > .env
-npm install && npm run build                    # dist/ -> Amplify
-bash ../scripts/deploy.sh frontend              # zip-deploys dist/ to Amplify Hosting
+cd ../frontend && echo "VITE_API_URL=<FunctionUrl>" > .env
+npm install && npm run build                    # dist/ is zipped and deployed to Amplify
 ```
 
-**Local development**
+**Tests and demo data**
 
 ```bash
-cd frontend && npm run dev      # uses VITE_API_URL from .env
+python scripts/test_api.py              # full pipeline + every v2 action
+python scripts/seed.py                  # 5 family recipes + community posts from 5 states
 ```
 
-**End-to-end test** (creates Polly audio and runs the full pipeline against the live API):
+## Design
 
-```bash
-python scripts/test_api.py              # gajar ka halwa
-python scripts/test_api.py --all        # seeds all sample recipes
-```
-
-## Design notes
-
-- **Warm winter kitchen.** A saffron, chili and cream palette, Fraunces serif headings, Inter body text, Tiro Devanagari for Hindi, a steaming handi, and gentle snowfall in the hero.
-- **Mobile first.** Big thumb-friendly mic, sticky tabs, and layouts that work at every width. The recipe card has its own print stylesheet.
-- **Built for elders and the grandchildren holding the phone.** Prompt cards suggest what to ask ("Kitna?", "Kab pata chalta hai ki ban gaya?"), and errors are written in plain words with a retry button.
-- **Keeps the original voice.** Every recipe stores the elder's recording, so the family keeps their voice as well as the recipe.
+- **Indian, not generic.** A saffron palette (`#E8711A`, `#B4441C`, cream `#FFF6EC`, ink `#2B1D12`). **Rozha One** display type, Fraunces serif, Inter body, **Kalam** handwriting for the elders' own words, and Noto Sans Devanagari for Hindi.
+- **Hand-built SVG decoration.** A rangoli mandala and line-drawn chilli, star anise, cardamom and diya motifs, a paper-grain texture, and taped "recipe note" cards in the hero.
+- **Motion.** Framer Motion page transitions, swipeable Cook Mode steps, and a spring-animated share sheet.
+- **Mobile first.** An app-style bottom nav, thumb-sized controls, and a print stylesheet.
 
 ## Future ideas
 
 - **Family spaces** with Amazon Cognito: private cookbooks shared by invite link
-- **"Ask Dadi" follow-ups**: the AI points out missing details ("how long do you roast the atta?") so the family can record a short answer
-- **Photos** of the finished dish, with Amazon Rekognition tagging
-- **Regional languages**: Tamil, Bengali, Marathi, Gujarati and Punjabi through Transcribe language options
-- **Scale servings** up or down, plus a shopping list
-- **Printed family cookbook**: export every recipe as a designed PDF for weddings and Diwali gifts
-- **Hindi and Hinglish read-aloud** of steps with Amazon Polly, for hands-free cooking
+- **"Ask Dadi" follow-ups**: Bedrock spots missing details ("how long do you roast the atta?") so the family can record a short answer
+- **Dish photos** with Amazon Rekognition tagging
+- **More languages**: Gujarati, Telugu, Kannada, Malayalam and Odia through Transcribe and Translate
+- **Printed family cookbook**: export every recipe as a designed PDF to give at weddings and Diwali
+- **Voice search in Cook Mode**: "agla step" / "next step" to go hands-free
 
 ---
 
-Made with love for every Dadi, Nani and Mummy whose recipes were never written down. ❤
+Made with love for every Dadi, Nani, Aaji and Mummy whose recipes were never written down. ❤

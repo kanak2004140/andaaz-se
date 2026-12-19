@@ -138,11 +138,49 @@ def run_one(api, recipe):
     return rid
 
 
+def test_features(api, rid):
+    """Exercise every v2 action against a finished recipe id."""
+    print("\n=== v2 features ===")
+    a = call(api, "speak", text="Gajar ko achhe se dho lo.", lang="hi")
+    assert len(a["audio"]) > 1000, "speak returned no audio"
+    print(f"  speak (Polly, hi) OK: {len(a['audio']) * 3 // 4} bytes mp3, text={a['text'][:40]}")
+    a = call(api, "speak", text="Grate the carrots.", lang="en")
+    assert len(a["audio"]) > 1000
+    print("  speak (Polly, en) OK")
+
+    d = call(api, "dish_info", slug="litti-chokha", name="Litti Chokha", state="Bihar")["dish"]
+    assert d["recipe"]["ingredients"] and d["story"], "dish_info incomplete"
+    print(f"  dish_info OK: {d['recipe']['title']} | {len(d['recipe']['ingredients'])} ingredients | story: {d['story'][:70]}...")
+    d2 = call(api, "dish_info", slug="litti-chokha", name="Litti Chokha", state="Bihar")["dish"]
+    assert d2["created_at"] == d["created_at"], "dish_info cache miss"
+    print("  dish_info cache OK")
+
+    for lang in ("hi", "ta"):
+        t = call(api, "translate", id=rid, target=lang)["recipe"]
+        assert t["steps"] and t["language"] == lang
+        print(f"  translate -> {lang} OK: {t['steps'][0][:50]}")
+    t = call(api, "translate", slug="litti-chokha", target="bn")["recipe"]
+    print(f"  translate dish -> bn OK: {t['title']}")
+
+    post = call(api, "share", recipe_id=rid, name="Test Cook", state="Bihar", city="Patna", note="Automated test post")["post"]
+    pid = post["id"]
+    c = call(api, "comment", post_id=pid, name="Tester", text="Made it, loved it!")["comment"]
+    n = call(api, "react", post_id=pid)["tried_count"]
+    got = call(api, "post", id=pid)
+    assert got["post"]["comment_count"] == 1 and len(got["comments"]) == 1 and n == 1
+    feed = call(api, "feed", state="Bihar")["items"]
+    assert any(p["id"] == pid for p in feed), "post missing from state feed"
+    print(f"  share/comment/react/post/feed OK (post {pid})")
+    return pid
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", default=api_url_from_env())
     ap.add_argument("--recipe", default="gajar-ka-halwa")
     ap.add_argument("--all", action="store_true")
+    ap.add_argument("--features", metavar="RECIPE_ID", help="only run v2 feature tests against an existing recipe id")
+    ap.add_argument("--skip-features", action="store_true")
     args = ap.parse_args()
     if not args.api:
         sys.exit("No API URL. Pass --api or create frontend/.env with VITE_API_URL=...")
@@ -158,11 +196,16 @@ def main():
             assert f"HTTP {expect}" in str(e), e
     print("error handling OK")
 
+    if args.features:
+        test_features(args.api, args.features)
+        print("\nALL TESTS PASSED")
+        return
     todo = RECIPES if args.all else [r for r in RECIPES if r["slug"] == args.recipe]
     if not todo:
         sys.exit(f"Unknown recipe {args.recipe}")
-    for r in todo:
-        run_one(args.api, r)
+    ids = [run_one(args.api, r) for r in todo]
+    if not args.skip_features:
+        test_features(args.api, ids[0])
     print("\nALL TESTS PASSED")
 
 
