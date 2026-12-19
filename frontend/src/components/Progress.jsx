@@ -2,8 +2,8 @@ import { Check, CloudUpload, Ear, PenLine, Sparkles } from 'lucide-react'
 
 export const STAGES = [
   { key: 'upload', label: 'Uploading', sub: 'Sending the voice note to Amazon S3', icon: CloudUpload },
-  { key: 'listen', label: 'Listening', sub: 'Amazon Transcribe is hearing every word', icon: Ear },
-  { key: 'write', label: 'Writing recipe', sub: 'Amazon Bedrock is turning andaaz into amounts', icon: PenLine },
+  { key: 'listen', label: 'Listening', sub: 'Turning every spoken word into text', icon: Ear },
+  { key: 'write', label: 'Writing recipe', sub: 'AI is turning andaaz into real amounts', icon: PenLine },
   { key: 'ready', label: 'Ready', sub: 'Saved to your Family Cookbook', icon: Sparkles },
 ]
 

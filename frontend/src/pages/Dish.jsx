@@ -13,7 +13,7 @@ function WritingSkeleton() {
     <div className="card p-6 sm:p-8">
       <div className="flex items-center gap-3 text-saffron-700">
         <Sparkles className="size-5 animate-pulse" />
-        <p className="font-hand text-xl">Amazon Bedrock is writing a reference recipe…</p>
+        <p className="font-hand text-xl">The AI chef is writing a reference recipe…</p>
       </div>
       <div className="mt-6 grid md:grid-cols-2 gap-6">
         {[0, 1].map((c) => (
@@ -138,7 +138,7 @@ export default function Dish() {
                   <h2 className="font-serif text-2xl font-semibold">{r.title || name}</h2>
                 </div>
                 <span className="chip bg-cream-200 text-ink-500 text-xs shrink-0">
-                  <Sparkles className="size-3.5" /> Amazon Bedrock
+                  <Sparkles className="size-3.5" /> {info.ai_engine === 'gemini' ? 'Gemini (fallback)' : 'Amazon Bedrock'}
                 </span>
               </div>
               <RecipeBody recipe={r} factor={view.factor} />

@@ -19,7 +19,12 @@ deploy_backend() {
   echo "==> SAM build + deploy ($STACK)"
   cd "$ROOT/backend"
   $SAM build
-  $SAM deploy --no-confirm-changeset --no-fail-on-empty-changeset
+  # Optional free fallback key lives in an untracked file, never in git.
+  local overrides=()
+  if [ -s "$ROOT/backend/.gemini_key" ]; then
+    overrides=(--parameter-overrides "GeminiApiKey=$(tr -d ' \r\n' < "$ROOT/backend/.gemini_key")")
+  fi
+  $SAM deploy --no-confirm-changeset --no-fail-on-empty-changeset "${overrides[@]}"
 }
 
 function_url() {

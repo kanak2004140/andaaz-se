@@ -9,6 +9,15 @@ Parameters:
     Type: String
     Default: amazon.nova-lite-v1:0
     Description: Bedrock model used to turn transcripts into recipes.
+  GeminiApiKey:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Optional free-tier Google Gemini key, used ONLY when Transcribe/Bedrock refuse (e.g. AWS Free-plan accounts).
+  GeminiModel:
+    Type: String
+    Default: ""
+    Description: Optional Gemini model id; empty = auto-pick the newest Flash model.
 
 Globals:
   Function:
@@ -98,6 +107,8 @@ Resources:
           TABLE_NAME: !Ref RecipesTable
           COMMUNITY_TABLE: !Ref CommunityTable
           MODEL_ID: !Ref ModelId
+          GEMINI_API_KEY: !Ref GeminiApiKey
+          GEMINI_MODEL: !Ref GeminiModel
       FunctionUrlConfig:
         AuthType: NONE
         Cors:

@@ -29,6 +29,9 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
+import fallback
+from fallback import FallbackError
+
 log = logging.getLogger()
 log.setLevel(logging.INFO)
 
@@ -59,6 +62,26 @@ ALLOWED_EXT = {
     "wav": "wav", "ogg": "ogg", "flac": "flac", "amr": "amr",
 }
 WRITING_STALE_SECONDS = 90
+
+
+# AWS AI services refuse calls on AWS Free-plan accounts. Remember that per container,
+# so we go straight to the free fallback instead of paying the failed round-trip every time.
+BLOCKED_CODES = {"SubscriptionRequiredException", "AccessDeniedException", "ValidationException",
+                 "UnrecognizedClientException", "OptInRequired", "ResourceNotFoundException"}
+_blocked_until = {}
+
+
+def aws_blocked(service):
+    return _blocked_until.get(service, 0) > time.time()
+
+
+def mark_blocked(service, err):
+    code = err.response["Error"]["Code"] if isinstance(err, ClientError) else ""
+    if code in BLOCKED_CODES:
+        _blocked_until[service] = time.time() + 600
+        log.warning("%s unavailable (%s); using free fallback", service, code)
+        return True
+    return False
 
 
 class ApiError(Exception):
@@ -167,20 +190,78 @@ def action_start(body):
     fmt = ALLOWED_EXT.get(item.get("ext", ""))
     if fmt:
         params["MediaFormat"] = fmt
+    transcriber = "transcribe"
     try:
+        if aws_blocked("transcribe"):
+            raise ClientError({"Error": {"Code": "SubscriptionRequiredException", "Message": "cached"}}, "StartTranscriptionJob")
         transcribe.start_transcription_job(**params)
     except ClientError as e:
-        if e.response["Error"]["Code"] != "ConflictException":  # job already exists -> fine
+        code = e.response["Error"]["Code"]
+        if code == "ConflictException":  # job already exists -> fine
+            pass
+        elif mark_blocked("transcribe", e) and fallback.gemini_enabled():
+            transcriber = "gemini"
+        else:
             log.exception("start_transcription_job failed")
-            raise ApiError("Amazon Transcribe could not start. Please try again.", 502)
+            raise ApiError("Speech-to-text could not start. Please try again.", 502)
 
     table.update_item(
         Key={"id": rid},
-        UpdateExpression="SET #s = :s, job_name = :j, error_message = :e",
+        UpdateExpression="SET #s = :s, job_name = :j, error_message = :e, transcriber = :t",
         ExpressionAttributeNames={"#s": "status"},
-        ExpressionAttributeValues={":s": "TRANSCRIBING", ":j": job, ":e": ""},
+        ExpressionAttributeValues={":s": "TRANSCRIBING", ":j": job, ":e": "", ":t": transcriber},
     )
     return {"id": rid, "status": "TRANSCRIBING"}
+
+
+MIME = {"webm": "audio/webm", "mp4": "audio/mp4", "m4a": "audio/mp4", "mp3": "audio/mp3", "wav": "audio/wav",
+        "ogg": "audio/ogg", "flac": "audio/flac", "amr": "audio/amr"}
+
+
+def transcribe_with_gemini(rid, item):
+    """Fallback speech-to-text: send the audio from S3 to Gemini (free tier)."""
+    stale = now_ms() - 120_000
+    try:
+        table.update_item(
+            Key={"id": rid},
+            UpdateExpression="SET stt_started = :n",
+            ConditionExpression="#s = :tr AND (attribute_not_exists(stt_started) OR stt_started < :stale)",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":n": now_ms(), ":tr": "TRANSCRIBING", ":stale": stale},
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return {"id": rid, "status": "TRANSCRIBING"}
+        raise
+    obj = s3.get_object(Bucket=BUCKET, Key=item["audio_key"])
+    audio = obj["Body"].read()
+    if len(audio) > 19 * 1024 * 1024:
+        msg = "This recording is too long for the free transcriber. Please keep it under about 15 minutes."
+        mark_failed(rid, msg)
+        return {"id": rid, "status": "FAILED", "error": msg}
+    try:
+        transcript = fallback.gemini_transcribe(audio, MIME.get(item.get("ext", ""), "audio/webm"))
+    except FallbackError:
+        log.exception("Gemini transcription failed")
+        table.update_item(Key={"id": rid}, UpdateExpression="REMOVE stt_started")
+        return {"id": rid, "status": "TRANSCRIBING"}
+    if len(transcript) < 15:
+        msg = "The recording was too short or silent. Please describe the recipe in a bit more detail."
+        mark_failed(rid, msg)
+        return {"id": rid, "status": "FAILED", "error": msg}
+    lang = "hi-IN" if fallback_is_hindi(transcript) else "en-IN"
+    table.update_item(
+        Key={"id": rid},
+        UpdateExpression="SET #s = :s, transcript = :t, language = :l",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={":s": "TRANSCRIBED", ":t": transcript, ":l": lang},
+    )
+    return {"id": rid, "status": "WRITING"}
+
+
+def fallback_is_hindi(text):
+    dev = len(re.findall(r"[\u0900-\u097F]", text))
+    return dev > len(text) * 0.2
 
 
 def mark_failed(rid, message):
@@ -203,6 +284,9 @@ def action_status(body):
         return {"id": rid, "status": "FAILED", "error": item.get("error_message") or "Something went wrong."}
     if st == "UPLOADING":
         return {"id": rid, "status": "UPLOADING"}
+
+    if st == "TRANSCRIBING" and item.get("transcriber") == "gemini":
+        return transcribe_with_gemini(rid, item)
 
     if st == "TRANSCRIBING":
         job = transcribe.get_transcription_job(TranscriptionJobName=f"andaaz-{rid}")["TranscriptionJob"]
@@ -304,6 +388,19 @@ def parse_recipe(text):
     }
 
 
+def ai_text(system, user, max_tokens=2500, temperature=0.3):
+    """Amazon Bedrock first; Google Gemini (free tier) if Bedrock refuses. Returns (text, engine)."""
+    if not aws_blocked("bedrock"):
+        try:
+            return bedrock_text(system, user, max_tokens, temperature), "bedrock"
+        except ClientError as e:
+            if not (mark_blocked("bedrock", e) and fallback.gemini_enabled()):
+                raise
+    if not fallback.gemini_enabled():
+        raise ApiError("The AI model isn't available for this AWS account yet (Bedrock access).", 503)
+    return fallback.gemini_generate([{"text": user}], system=system, max_tokens=max(max_tokens, 4096), temperature=temperature), "gemini"
+
+
 def call_bedrock(title, cook, transcript):
     user = (
         f"Dish name given by the family: {title}\n"
@@ -312,15 +409,9 @@ def call_bedrock(title, cook, transcript):
     )
     last_err = None
     for attempt in range(2):
-        resp = bedrock.converse(
-            modelId=MODEL_ID,
-            system=[{"text": SYSTEM_PROMPT}],
-            messages=[{"role": "user", "content": [{"text": user}]}],
-            inferenceConfig={"maxTokens": 2500, "temperature": 0.3 if attempt == 0 else 0.1},
-        )
-        text = "".join(c.get("text", "") for c in resp["output"]["message"]["content"])
+        text, engine = ai_text(SYSTEM_PROMPT, user, 2500, 0.3 if attempt == 0 else 0.1)
         try:
-            return parse_recipe(text)
+            return parse_recipe(text), engine
         except (ValueError, json.JSONDecodeError) as e:
             last_err = e
             log.warning("Could not parse model output (attempt %d): %s | %s", attempt + 1, e, text[:500])
@@ -344,7 +435,10 @@ def write_recipe(rid, item):
         raise
 
     try:
-        recipe = call_bedrock(item.get("title", ""), item.get("cook", ""), item.get("transcript", ""))
+        recipe, engine = call_bedrock(item.get("title", ""), item.get("cook", ""), item.get("transcript", ""))
+    except ApiError as e:
+        mark_failed(rid, str(e))
+        return {"id": rid, "status": "FAILED", "error": str(e)}
     except ClientError as e:
         code = e.response["Error"]["Code"]
         log.exception("Bedrock error %s", code)
@@ -372,9 +466,9 @@ def write_recipe(rid, item):
         recipe["title"] = item["title"]
     updated = table.update_item(
         Key={"id": rid},
-        UpdateExpression="SET #s = :d, recipe = :r, completed_at = :c, error_message = :e",
+        UpdateExpression="SET #s = :d, recipe = :r, completed_at = :c, error_message = :e, ai_engine = :g",
         ExpressionAttributeNames={"#s": "status"},
-        ExpressionAttributeValues={":d": "DONE", ":r": to_dynamo(recipe), ":c": now_ms(), ":e": ""},
+        ExpressionAttributeValues={":d": "DONE", ":r": to_dynamo(recipe), ":c": now_ms(), ":e": "", ":g": engine},
         ReturnValues="ALL_NEW",
     )["Attributes"]
     return {"id": rid, "status": "DONE", "item": public_item(updated)}
@@ -464,10 +558,13 @@ def action_dish_info(body):
     last_err = None
     for attempt in range(2):
         try:
-            text = bedrock_text(DISH_PROMPT, f"Dish: {name}\nState/region: {state or 'India'}", 2200, 0.4 if attempt == 0 else 0.2)
+            text, engine = ai_text(DISH_PROMPT, f"Dish: {name}\nState/region: {state or 'India'}", 2200, 0.4 if attempt == 0 else 0.2)
         except ClientError as e:
             log.exception("Bedrock dish_info failed")
             raise ApiError(bedrock_error_message(e), 503)
+        except FallbackError:
+            log.exception("Gemini dish_info failed")
+            raise ApiError("The AI chef is busy right now. Please try again in a few seconds.", 503)
         try:
             start, end = text.find("{"), text.rfind("}")
             data = json.loads(re.sub(r",\s*([}\]])", r"\1", text[start:end + 1]))
@@ -482,7 +579,7 @@ def action_dish_info(body):
 
     recipe["title"] = recipe.get("title") or name
     item = {**key, "slug": slug, "name": name, "state": state, "story": story,
-            "recipe": to_dynamo(recipe), "created_at": now_ms()}
+            "recipe": to_dynamo(recipe), "created_at": now_ms(), "ai_engine": engine}
     community.put_item(Item=item)
     return {"dish": item}
 
@@ -492,11 +589,24 @@ DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 
 
 def translate_text(text, target, source="en"):
+    """Amazon Translate first; MyMemory (free) then Gemini if Translate refuses."""
     if not text or not text.strip():
         return text
-    return translate_client.translate_text(
-        Text=text[:9000], SourceLanguageCode=source, TargetLanguageCode=target
-    )["TranslatedText"]
+    if not aws_blocked("translate"):
+        try:
+            return translate_client.translate_text(
+                Text=text[:9000], SourceLanguageCode=source, TargetLanguageCode=target
+            )["TranslatedText"]
+        except ClientError as e:
+            if not mark_blocked("translate", e):
+                raise
+    try:
+        return fallback.mymemory_translate(text[:3000], target, source)
+    except FallbackError as e:
+        log.warning("MyMemory failed: %s", e)
+    if fallback.gemini_enabled():
+        return fallback.gemini_translate_json({"t": text[:3000]}, target)["t"]
+    raise ApiError("Translation is busy right now. Please try again shortly.", 503)
 
 
 def action_speak(body):
@@ -512,7 +622,7 @@ def action_speak(body):
             LanguageCode="hi-IN" if lang == "hi" else "en-IN",
         )
         audio = out["AudioStream"].read()
-    except ClientError:
+    except (ClientError, FallbackError):
         log.exception("speak failed")
         raise ApiError("Couldn't read this step aloud right now.", 502)
     return {"audio": base64.b64encode(audio).decode(), "contentType": "audio/mpeg", "text": text}
@@ -523,6 +633,22 @@ LANGS = {"hi": "Hindi", "en": "English", "bn": "Bengali", "ta": "Tamil", "mr": "
 
 
 def translate_recipe(recipe, target):
+    if aws_blocked("translate") and fallback.gemini_enabled():
+        try:
+            src = json.loads(json.dumps(recipe, default=_json_default))
+            slim = {k: src.get(k) for k in ("title", "servings", "total_time", "story", "steps", "tips")}
+            slim["ingredients"] = [{"name": i.get("name", ""), "quantity": i.get("quantity", "")} for i in src.get("ingredients", [])]
+            tr = fallback.gemini_translate_json(slim, target)
+            out = {**src, **{k: tr.get(k, src.get(k)) for k in ("title", "servings", "total_time", "story", "steps", "tips")}}
+            out["ingredients"] = [
+                {**orig, "name": (tr.get("ingredients") or [{}] * 999)[i].get("name", orig.get("name")),
+                 "quantity": (tr.get("ingredients") or [{}] * 999)[i].get("quantity", orig.get("quantity"))}
+                for i, orig in enumerate(src.get("ingredients", []))
+            ]
+            out["language"] = target
+            return out
+        except Exception:  # noqa: BLE001
+            log.warning("Gemini whole-recipe translation failed; falling back per string", exc_info=True)
     jobs = []  # (setter, text)
     out = json.loads(json.dumps(recipe, default=_json_default))
 
@@ -568,7 +694,7 @@ def action_translate(body):
         return {"recipe": cached, "language": target}
     try:
         recipe = translate_recipe(item["recipe"], target)
-    except ClientError:
+    except (ClientError, FallbackError, ApiError):
         log.exception("translate failed")
         raise ApiError(f"Couldn't translate to {LANGS[target]} right now. Please try again.", 502)
     try:
