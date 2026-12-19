@@ -9,7 +9,7 @@ parallel = true
 
 [default.deploy.parameters]
 stack_name = "andaaz-se"
-region = "us-east-1"
+region = "ap-south-1"
 resolve_s3 = true
 s3_prefix = "andaaz-se"
 capabilities = "CAPABILITY_IAM"

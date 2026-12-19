@@ -35,11 +35,11 @@ from fallback import FallbackError
 log = logging.getLogger()
 log.setLevel(logging.INFO)
 
-REGION = os.environ.get("AWS_REGION", "us-east-1")
+REGION = os.environ.get("AWS_REGION", "ap-south-1")
 BUCKET = os.environ["BUCKET_NAME"]
 TABLE = os.environ["TABLE_NAME"]
 COMMUNITY_TABLE = os.environ.get("COMMUNITY_TABLE", "AndaazSeCommunity")
-MODEL_ID = os.environ.get("MODEL_ID", "amazon.nova-lite-v1:0")
+MODEL_ID = os.environ.get("MODEL_ID", "apac.amazon.nova-lite-v1:0")
 
 s3 = boto3.client(
     "s3",

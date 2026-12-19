@@ -7,8 +7,8 @@ Description: >
 Parameters:
   ModelId:
     Type: String
-    Default: amazon.nova-lite-v1:0
-    Description: Bedrock model used to turn transcripts into recipes.
+    Default: apac.amazon.nova-lite-v1:0
+    Description: Bedrock model or inference profile that turns transcripts into recipes (Mumbai serves Nova Lite through the APAC profile).
   GeminiApiKey:
     Type: String
     Default: ""
@@ -140,6 +140,7 @@ Resources:
               Resource:
                 - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${ModelId}"
                 - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/${ModelId}"
+                - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/amazon.nova-lite-v1:0"
                 - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
             - Sid: PollyReadAloud
               Effect: Allow

@@ -3,7 +3,7 @@
 # Usage: bash scripts/deploy.sh [backend|frontend|all]   (default: all)
 set -euo pipefail
 
-REGION=us-east-1
+REGION=ap-south-1
 STACK=andaaz-se
 APP_NAME=andaaz-se
 BRANCH=main

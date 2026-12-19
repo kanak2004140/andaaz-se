@@ -6,7 +6,7 @@ Record a family elder explaining a dish in Hindi, English or Hinglish. Andaaz Se
 
 > Built for **WeMakeDevs × AWS Winter Hacks**, for the winter and festive season, when the gajar ka halwa, sarson ka saag, litti chokha and tilgul come out.
 
-**Live app:** https://main.d3bxhtgfqt97a8.amplifyapp.com
+**Live app:** https://main.d38fyhrw2f0des.amplifyapp.com
 
 ---
 
@@ -43,7 +43,7 @@ flowchart LR
     U -->|"presigned PUT / GET<br/>audio/{id}"| S3[("Amazon S3<br/>audio + transcripts")]
     L -->|"StartTranscriptionJob<br/>IdentifyLanguage hi-IN / en-IN"| T["Amazon Transcribe"]
     T <-->|"audio in,<br/>transcripts/{id}.json out"| S3
-    L -->|"Converse API<br/>amazon.nova-lite-v1:0"| B["Amazon Bedrock"]
+    L -->|"Converse API<br/>apac.amazon.nova-lite-v1:0"| B["Amazon Bedrock"]
     L -->|"SynthesizeSpeech<br/>Kajal (neural)"| P["Amazon Polly"]
     L -->|"TranslateText<br/>hi · bn · ta · mr · pa"| TR["Amazon Translate"]
     L <--> D1[("DynamoDB<br/>AndaazSeRecipes")]
@@ -63,7 +63,7 @@ New AWS accounts on the **Free plan** can't call Amazon Transcribe, Amazon Trans
 | Translation | Amazon Translate | MyMemory (keyless), then Gemini |
 | Read aloud | **Amazon Polly** (works on the Free plan) | — |
 
-**Live deployment status (20 Dec 2026):** the account is now on the paid plan. Amazon Transcribe, Amazon Translate and Amazon Polly serve the live app. Amazon Bedrock still has a 0 on-demand quota for Nova Lite on this new account (the AWS default is 4M tokens/min), so Gemini writes the recipe JSON until AWS lifts the limit. No code change is needed when it does.
+**Live deployment status (20 Dec 2026):** everything runs in **ap-south-1, Asia Pacific (Mumbai)**, and the account is now on the paid plan. Amazon Transcribe, Amazon Translate and Amazon Polly serve the live app. Amazon Bedrock still has a 0 on-demand quota for Nova Lite on this new account (the AWS default is 4M tokens/min), so Gemini writes the recipe JSON until AWS lifts the limit. No code change is needed when it does.
 
 A refusal is remembered per Lambda container for 10 minutes, so there's no wasted round-trip. Each recipe records which engine wrote it (`ai_engine`). The moment the account is upgraded, everything runs on AWS again with no code change. The Gemini key is an optional `NoEcho` SAM parameter read from the untracked `backend/.gemini_key` file, so it never goes into git.
 
@@ -91,7 +91,7 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 | **AWS Lambda** (+ Function URL) | One Python 3.12 function serves the whole API. No API Gateway needed |
 | **Amazon S3** | Voice recordings (presigned PUT and GET) and Transcribe output; encrypted, all public access blocked |
 | **Amazon Transcribe** | Speech to text with `IdentifyLanguage` across Hindi and Indian English, which handles Hinglish |
-| **Amazon Bedrock** | `amazon.nova-lite-v1:0` through the Converse API: vague amounts become measured quantities; dish stories and reference recipes |
+| **Amazon Bedrock** | Nova Lite (`apac.amazon.nova-lite-v1:0` inference profile) through the Converse API: vague amounts become measured quantities; dish stories and reference recipes |
 | **Amazon Polly** | Cook Mode read-aloud with the *Kajal* neural voice (hi-IN and en-IN); also generates the Hindi test and seed recordings |
 | **Amazon Translate** | Recipes in 6 Indian languages; Hindi narration for Cook Mode |
 | **Amazon DynamoDB** | `AndaazSeRecipes` (recipes, transcripts, translations) and `AndaazSeCommunity` (dish cache, posts, comments) with two GSIs |
@@ -131,7 +131,7 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 
 ## Setup and deploy
 
-**Prerequisites:** Node 20 or later, Python 3.12, AWS CLI v2, AWS SAM CLI, and AWS credentials (`aws configure`, region `us-east-1`).
+**Prerequisites:** Node 20 or later, Python 3.12, AWS CLI v2, AWS SAM CLI, and AWS credentials (`aws configure`, region `ap-south-1`, Asia Pacific (Mumbai)).
 On an AWS **Free-plan** account, also put a free Google AI Studio key in `backend/.gemini_key`. `deploy.sh` passes it to the stack, and it's used only when Transcribe or Bedrock refuse.
 
 ```bash

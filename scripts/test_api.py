@@ -60,7 +60,7 @@ def synthesize(recipe):
     subprocess.run(
         [
             aws_cli(), "polly", "synthesize-speech",
-            "--region", "us-east-1",
+            "--region", "ap-south-1",
             "--engine", "neural",
             "--voice-id", recipe["voice"],
             "--language-code", "hi-IN",
