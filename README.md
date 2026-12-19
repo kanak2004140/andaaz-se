@@ -48,7 +48,22 @@ flowchart LR
     L -->|"TranslateText<br/>hi · bn · ta · mr · pa"| TR["Amazon Translate"]
     L <--> D1[("DynamoDB<br/>AndaazSeRecipes")]
     L <--> D2[("DynamoDB<br/>AndaazSeCommunity<br/>GSIs: feed, byState")]
+    L -. "fallback only if AWS refuses" .-> G["Google Gemini (free tier)<br/>speech-to-text + recipe JSON"]
+    L -. "fallback only if AWS refuses" .-> M["MyMemory<br/>translation"]
 ```
+
+### Works even on an AWS Free-plan account
+
+New AWS accounts on the **Free plan** can't call Amazon Transcribe, Amazon Translate or Amazon Bedrock. You get `SubscriptionRequiredException` or "Operation not allowed"; see [AWS docs](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.md). Rather than ship a half-working demo, the Lambda **always tries the AWS service first** and drops to a free fallback only when AWS refuses:
+
+| Step | Primary (AWS) | Automatic fallback |
+|---|---|---|
+| Speech to text | Amazon Transcribe (`IdentifyLanguage` hi-IN / en-IN) | Google Gemini free tier (`gemini-3.5-flash-lite`): the audio is read from S3 and transcribed in ~3 s |
+| Transcript to recipe, dish stories | Amazon Bedrock (Nova Lite) | Google Gemini free tier, same prompt and the same strict JSON parser |
+| Translation | Amazon Translate | MyMemory (keyless), then Gemini |
+| Read aloud | **Amazon Polly** (works on the Free plan) | — |
+
+A refusal is remembered per Lambda container for 10 minutes, so there's no wasted round-trip. Each recipe records which engine wrote it (`ai_engine`). The moment the account is upgraded, everything runs on AWS again with no code change. The Gemini key is an optional `NoEcho` SAM parameter read from the untracked `backend/.gemini_key` file, so it never goes into git.
 
 ### One Lambda, one endpoint
 
@@ -81,6 +96,8 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 | **AWS SAM / CloudFormation** | All infrastructure as code (`backend/template.yaml`) |
 | **Amazon CloudWatch Logs** | Lambda logs, kept for 14 days |
 
+*Free fallbacks (used only when AWS refuses, e.g. on a Free-plan account):* Google Gemini free tier for speech-to-text and recipe JSON; MyMemory for translation.
+
 **Least-privilege IAM.** The Lambda role can only:
 - read and write its two tables;
 - `GetObject` and `PutObject` under `audio/*` and `transcripts/*`;
@@ -112,7 +129,8 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 
 ## Setup and deploy
 
-**Prerequisites:** Node 20 or later, Python 3.12, AWS CLI v2, AWS SAM CLI, and AWS credentials (`aws configure`, region `us-east-1`). The account must be on the **Paid plan**, because AWS Free-plan accounts can't call Transcribe, Translate or Bedrock.
+**Prerequisites:** Node 20 or later, Python 3.12, AWS CLI v2, AWS SAM CLI, and AWS credentials (`aws configure`, region `us-east-1`).
+On an AWS **Free-plan** account, also put a free Google AI Studio key in `backend/.gemini_key`. `deploy.sh` passes it to the stack, and it's used only when Transcribe or Bedrock refuse.
 
 ```bash
 bash scripts/deploy.sh                  # backend + frontend + Amplify, prints the live URL

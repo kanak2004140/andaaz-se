@@ -252,8 +252,8 @@ def transcribe_with_gemini(rid, item):
     lang = "hi-IN" if fallback_is_hindi(transcript) else "en-IN"
     table.update_item(
         Key={"id": rid},
-        UpdateExpression="SET #s = :s, transcript = :t, language = :l",
-        ExpressionAttributeNames={"#s": "status"},
+        UpdateExpression="SET #s = :s, transcript = :t, #lang = :l",
+        ExpressionAttributeNames={"#s": "status", "#lang": "language"},
         ExpressionAttributeValues={":s": "TRANSCRIBED", ":t": transcript, ":l": lang},
     )
     return {"id": rid, "status": "WRITING"}
@@ -309,8 +309,8 @@ def action_status(body):
             return {"id": rid, "status": "FAILED", "error": msg}
         table.update_item(
             Key={"id": rid},
-            UpdateExpression="SET #s = :s, transcript = :t, language = :l",
-            ExpressionAttributeNames={"#s": "status"},
+            UpdateExpression="SET #s = :s, transcript = :t, #lang = :l",
+            ExpressionAttributeNames={"#s": "status", "#lang": "language"},
             ExpressionAttributeValues={
                 ":s": "TRANSCRIBED", ":t": transcript, ":l": job.get("LanguageCode", ""),
             },

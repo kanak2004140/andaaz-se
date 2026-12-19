@@ -66,6 +66,8 @@ export default function Layout({ children }) {
             <span className="font-semibold text-ink-700">Built on AWS</span>
             <br />
             Amplify · Lambda · S3 · Transcribe · Bedrock · Polly · Translate · DynamoDB
+            <br />
+            <span className="text-xs text-ink-300">Free Gemini / MyMemory fallback when AWS AI is unavailable</span>
           </p>
         </div>
       </footer>

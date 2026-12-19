@@ -19,9 +19,9 @@ import urllib.request
 log = logging.getLogger()
 
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
-_model_cache = {"name": None}
+_model_cache = {"name": None, "pinned_failed": False}
 
 
 class FallbackError(Exception):
@@ -54,7 +54,7 @@ def _version_key(name):
 
 
 def gemini_model():
-    if GEMINI_MODEL:
+    if GEMINI_MODEL and not _model_cache["pinned_failed"]:
         return GEMINI_MODEL
     if _model_cache["name"]:
         return _model_cache["name"]
@@ -63,9 +63,11 @@ def gemini_model():
         m["name"].split("/")[-1] for m in data.get("models", [])
         if "generateContent" in m.get("supportedGenerationMethods", [])
     ]
-    bad = ("lite", "image", "tts", "live", "audio", "embedding", "exp", "preview", "thinking", "robotics", "computer", "8b")
+    # Flash-Lite: fast (seconds, not tens of seconds) and fully capable for transcripts + JSON.
+    bad = ("image", "tts", "live", "audio", "embedding", "exp", "preview", "thinking", "robotics", "computer", "8b", "latest")
+    lite = [n for n in names if "flash-lite" in n and not any(b in n for b in bad)]
     flash = [n for n in names if "flash" in n and not any(b in n for b in bad)]
-    pool = flash or [n for n in names if "flash" in n] or names
+    pool = lite or flash or [n for n in names if "flash" in n] or names
     if not pool:
         raise FallbackError("No Gemini model available for this key")
     pool.sort(key=lambda n: (_version_key(n), "latest" not in n), reverse=True)
@@ -97,6 +99,10 @@ def gemini_generate(parts, system=None, json_mode=True, max_tokens=4096, tempera
             last = FallbackError(f"empty Gemini response: {json.dumps(data)[:300]}")
         except FallbackError as e:
             last = e
+            if "HTTP 404" in str(e) and not _model_cache["pinned_failed"]:
+                _model_cache["pinned_failed"] = True  # model retired: auto-pick another and retry
+                _model_cache["name"] = None
+                continue
             if "HTTP 4" in str(e) and "HTTP 429" not in str(e):
                 break
         time.sleep(1.5 * (attempt + 1))
