@@ -29,7 +29,8 @@ Ask for a written recipe and you get a shrug: *"Arre, bas andaaz se."* When that
 | 🔎 | **Search** | Search by dish, state or city ("litti", "Pune", "Kerala"). Each dish page has a short story, an **AI reference recipe** (Bedrock, cached in DynamoDB) and a *"Record your family's version"* button |
 | 🛒 | **Shopping list** | A servings scaler rescales every quantity (including fractions like ½ and ranges like 150–200 g). "Buy on" opens plain search links on Zepto, Blinkit, BigBasket, Flipkart and Amazon Fresh. You can copy the list or send it on WhatsApp |
 | 👩‍🍳 | **Cook Mode** | Full screen, one step at a time, swipe or arrow keys, keeps the screen awake. Steps are **read aloud by Amazon Polly** (Hindi neural voice *Kajal*, translated on the fly with Amazon Translate) or in Indian English. Auto-read is optional |
-| 🔊 | **Original voice** | Every family recipe keeps the elder's recording, played back from S3 through a presigned URL |
+| 🔊 | **Suno: listen in your language** | Audio to audio, for family members who can't read. One big "🔊 Suno" button on the recipe page and in Cook Mode reads the **whole recipe** (title, ingredients with quantities, every step) in हिन्दी, English, বাংলা, தமிழ், मराठी or ਪੰਜਾਬੀ. Hindi and English: **Amazon Translate → Amazon Polly** (*Kajal* neural), with the MP3 cached in S3. Bengali, Tamil, Marathi and Punjabi have no Polly voice, so the browser speaks the translated lines with the Web Speech API; if the device has no voice for that language, the app says *"Is device par ye awaaz nahi hai, Hindi mein suniye"* and offers Hindi. Big play, pause and replay controls |
+| 🎙️ | **Original awaaz** | Every family recipe keeps the elder's recording, played back from S3 through a presigned URL |
 | 🌐 | **Translate** | **Amazon Translate** renders any recipe in Hindi, English, Bengali, Tamil, Marathi or Punjabi. Translations are cached in DynamoDB, and the elder's original phrases are never translated |
 | 🤝 | **Community Kitchen** | Share a recipe with your state and city. The feed can be filtered by state (DynamoDB GSI), and people can leave comments and "I tried this ❤️" reactions. No login needed, just a name |
 | 📤 | **Share** | WhatsApp, copy, print-friendly layout, and deep links (`/recipe/<id>`) |
@@ -40,7 +41,7 @@ Ask for a written recipe and you get a shrug: *"Arre, bas andaaz se."* When that
 flowchart LR
     U["👵 Family<br/>browser / phone"] -->|"React + Vite + Tailwind<br/>react-router, Framer Motion"| A["AWS Amplify Hosting"]
     U -->|"POST {action}"| L["AWS Lambda<br/>Python 3.12<br/>Function URL"]
-    U -->|"presigned PUT / GET<br/>audio/{id}"| S3[("Amazon S3<br/>audio + transcripts")]
+    U -->|"presigned PUT / GET<br/>audio/{id}, listen/{id}/{lang}.mp3"| S3[("Amazon S3<br/>audio, transcripts,<br/>recipe audio")]
     L -->|"StartTranscriptionJob<br/>IdentifyLanguage hi-IN / en-IN"| T["Amazon Transcribe"]
     T <-->|"audio in,<br/>transcripts/{id}.json out"| S3
     L -->|"Converse API<br/>apac.amazon.nova-lite-v1:0"| B["Amazon Bedrock"]
@@ -80,6 +81,7 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 | `dish_info` | Story plus reference recipe for a regional dish from Bedrock, cached as `DISH#slug` |
 | `speak` | Polly MP3 (base64) for one Cook Mode step. For the Hindi voice, the step is first translated with Amazon Translate |
 | `translate` | Translates a whole recipe in parallel with Amazon Translate, cached per language on the item |
+| `listen` | The whole recipe as speech. Builds a spoken script from the (cached) translation with headings written natively per language. `hi`/`en`: Polly *Kajal* MP3, synthesised in ≤1,400-character chunks in parallel, cached at `listen/{id}/{lang}.mp3` and returned as a presigned URL (about 1 s once cached). `bn`/`ta`/`mr`/`pa`: returns the translated lines for the browser to speak. Dish names are transliterated, not translated (Translate turns *Gajar ka halwa* into Bengali for "market or light") |
 | `share` / `feed` / `post` | Community posts in single-table design: `POST#id / META`. Sparse GSIs `feed` (all of India) and `byState` |
 | `comment` / `react` | `POST#id / COMMENT#ts` items; atomic `ADD` counters for comments and "I tried this" |
 
@@ -89,11 +91,11 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 |---|---|
 | **AWS Amplify Hosting** | Hosts the React SPA on a global CDN with HTTPS and SPA rewrite rules |
 | **AWS Lambda** (+ Function URL) | One Python 3.12 function serves the whole API. No API Gateway needed |
-| **Amazon S3** | Voice recordings (presigned PUT and GET) and Transcribe output; encrypted, all public access blocked |
+| **Amazon S3** | Voice recordings (presigned PUT and GET), Transcribe output and cached Polly recipe audio; encrypted, all public access blocked |
 | **Amazon Transcribe** | Speech to text with `IdentifyLanguage` across Hindi and Indian English, which handles Hinglish |
 | **Amazon Bedrock** | Nova Lite (`apac.amazon.nova-lite-v1:0` inference profile) through the Converse API: vague amounts become measured quantities; dish stories and reference recipes |
-| **Amazon Polly** | Cook Mode read-aloud with the *Kajal* neural voice (hi-IN and en-IN); also generates the Hindi test and seed recordings |
-| **Amazon Translate** | Recipes in 6 Indian languages; Hindi narration for Cook Mode |
+| **Amazon Polly** | *Kajal* neural voice (hi-IN and en-IN) for Suno (whole recipe) and Cook Mode step read-aloud; also generates the Hindi test and seed recordings |
+| **Amazon Translate** | Recipes in 6 Indian languages; the spoken Suno script; Hindi narration for Cook Mode |
 | **Amazon DynamoDB** | `AndaazSeRecipes` (recipes, transcripts, translations) and `AndaazSeCommunity` (dish cache, posts, comments) with two GSIs |
 | **AWS SAM / CloudFormation** | All infrastructure as code (`backend/template.yaml`) |
 | **Amazon CloudWatch Logs** | Lambda logs, kept for 14 days |
@@ -102,7 +104,7 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 
 **Least-privilege IAM.** The Lambda role can only:
 - read and write its two tables;
-- `GetObject` and `PutObject` under `audio/*` and `transcripts/*`;
+- `GetObject` and `PutObject` under `audio/*`, `transcripts/*` and `listen/*`;
 - start and read Transcribe jobs named `andaaz-*`;
 - invoke the Nova Lite model;
 - call `polly:SynthesizeSpeech` and `translate:TranslateText`. Neither of these supports resource-level scoping.
@@ -114,12 +116,13 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 ├── backend/
 │   ├── template.yaml          # SAM: S3, 2× DynamoDB (+GSIs), Lambda + Function URL, IAM
 │   ├── samconfig.toml         # non-interactive deploy (stack: andaaz-se)
-│   └── src/app.py             # the whole API (13 actions)
+│   └── src/app.py             # the whole API (14 actions)
 ├── frontend/                  # React 19 + Vite + Tailwind v4 + react-router + Framer Motion + d3-geo
 │   └── src/
 │       ├── pages/             # Home, Explore, Dish, Record, Recipe, CookMode, Cookbook, Community, Post
 │       ├── components/        # IndiaMap, SearchBox, RecipeParts (scaler, translate, shopping list),
-│       │                      # Waveform, Progress, ShareDialog, Patterns (rangoli/spice SVGs), Layout
+│       │                      # ListenPanel (Suno player), Waveform, Progress, ShareDialog,
+│       │                      # Patterns (rangoli/spice SVGs), Layout
 │       ├── data/              # regional_dishes.json (36 states/UTs), india_states.geo.json
 │       └── lib/               # dish search, quantity scaling, shop links, recipe view hook
 │   ├── android/               # Capacitor Android project (com.andaazse.app)
@@ -142,6 +145,8 @@ bash scripts/deploy.sh                  # backend + frontend + Amplify, prints t
 bash scripts/deploy.sh backend          # or just one half
 bash scripts/deploy.sh frontend
 ```
+
+On an IPv6-only network, some AWS endpoints (Amplify among them) can time out. Use the dual-stack endpoints: `AWS_USE_DUALSTACK_ENDPOINT=true bash scripts/deploy.sh frontend`.
 
 Manual equivalent:
 
@@ -175,6 +180,7 @@ node assets/make-icons.mjs && npx capacitor-assets generate --android
 
 ```bash
 python scripts/test_api.py              # full pipeline + every v2 action
+python scripts/test_api.py --listen <recipe-id>   # only the Suno (listen) checks
 python scripts/seed.py                  # 5 family recipes + community posts from 5 states
 ```
 
