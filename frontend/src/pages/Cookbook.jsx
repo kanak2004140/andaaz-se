@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { BookHeart, ChefHat, Clock, Mic, RefreshCw, AlertCircle, Search, Utensils } from 'lucide-react'
+import { BookHeart, ChefHat, Clock, Mic, PlayCircle, RefreshCw, AlertCircle, Search, Utensils } from 'lucide-react'
 import Page from '../components/Page'
 import { Rangoli } from '../components/Patterns'
 import { api } from '../api'
@@ -92,11 +92,21 @@ export default function Cookbook() {
                 className="group card overflow-hidden hover:-translate-y-1 hover:shadow-lift transition-all duration-300 animate-fade-up"
                 style={{ animationDelay: `${Math.min(i, 8) * 60}ms` }}
               >
-                <div className={`relative h-32 ${TONES[h % TONES.length]} overflow-hidden`}>
-                  <Rangoli className="absolute -right-10 -top-12 size-52 text-white/20 group-hover:rotate-45 transition-transform duration-700" petals={12 + (h % 6)} />
-                  <span className="absolute left-5 bottom-2 font-display text-6xl text-white/90 leading-none">{r.title?.[0]}</span>
-                  {r.title_hindi && <span className="absolute right-4 bottom-3 hindi text-lg text-white/90 max-w-[60%] truncate">{r.title_hindi}</span>}
-                </div>
+                {r.cover_url ? (
+                  <div className="relative h-32 bg-cream-200 overflow-hidden">
+                    <img src={r.cover_url} alt="" loading="lazy" className="absolute inset-0 size-full object-cover group-hover:scale-105 transition-transform duration-700" />
+                    <div className="absolute inset-0 bg-linear-to-t from-black/45 via-black/0 to-transparent" />
+                    {r.title_hindi && <span className="absolute right-4 bottom-3 hindi text-lg text-white max-w-[60%] truncate drop-shadow">{r.title_hindi}</span>}
+                    {r.has_video && <PlayCircle className="absolute left-4 top-3 size-6 text-white drop-shadow" aria-label="Has a video" />}
+                  </div>
+                ) : (
+                  <div className={`relative h-32 ${TONES[h % TONES.length]} overflow-hidden`}>
+                    <Rangoli className="absolute -right-10 -top-12 size-52 text-white/20 group-hover:rotate-45 transition-transform duration-700" petals={12 + (h % 6)} />
+                    <span className="absolute left-5 bottom-2 font-display text-6xl text-white/90 leading-none">{r.title?.[0]}</span>
+                    {r.title_hindi && <span className="absolute right-4 bottom-3 hindi text-lg text-white/90 max-w-[60%] truncate">{r.title_hindi}</span>}
+                    {r.has_video && <PlayCircle className="absolute left-4 top-3 size-6 text-white/90" aria-label="Has a video" />}
+                  </div>
+                )}
                 <div className="p-5">
                   <h3 className="font-serif text-xl font-semibold leading-snug group-hover:text-saffron-700 transition-colors">{r.title}</h3>
                   {r.story && <p className="mt-1.5 text-sm italic text-ink-500 line-clamp-2">“{r.story}”</p>}

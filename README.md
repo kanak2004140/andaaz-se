@@ -30,6 +30,7 @@ Ask for a written recipe and you get a shrug: *"Arre, bas andaaz se."* When that
 | 🛒 | **Shopping list** | A servings scaler rescales every quantity (including fractions like ½ and ranges like 150–200 g). "Buy on" opens plain search links on Zepto, Blinkit, BigBasket, Flipkart and Amazon Fresh. You can copy the list or send it on WhatsApp |
 | 👩‍🍳 | **Cook Mode** | Full screen, one step at a time, swipe or arrow keys, keeps the screen awake. Steps are **read aloud by Amazon Polly** (Hindi neural voice *Kajal*, translated on the fly with Amazon Translate) or in Indian English. Auto-read is optional |
 | 🔊 | **Suno: listen in your language** | Audio to audio, for family members who can't read. One big "🔊 Suno" button on the recipe page and in Cook Mode reads the **whole recipe** (title, ingredients with quantities, every step) in हिन्दी, English, বাংলা, தமிழ், मराठी or ਪੰਜਾਬੀ. Hindi and English: **Amazon Translate → Amazon Polly** (*Kajal* neural), with the MP3 cached in S3. Bengali, Tamil, Marathi and Punjabi have no Polly voice, so the browser speaks the translated lines with the Web Speech API; if the device has no voice for that language, the app says *"Is device par ye awaaz nahi hai, Hindi mein suniye"* and offers Hindi. Big play, pause and replay controls |
+| 📸 | **Dish photo & recipe video (optional)** | While recording, or later from the recipe page, add a dish photo and/or a short video. Photos (JPG, PNG, WebP) are resized to 1600 px and re-encoded as JPEG **in the browser** before a presigned PUT to `cover/{id}.jpg`; the photo becomes the cookbook tile and the recipe header. Videos (MP4/WebM, up to 100 MB) go straight to S3 at `video/{id}.*` and play in an HTML5 player, or paste a **YouTube link** for a privacy-enhanced embed. Never required: recipes without them keep the rangoli design |
 | 🎙️ | **Original awaaz** | Every family recipe keeps the elder's recording, played back from S3 through a presigned URL |
 | 🌐 | **Translate** | **Amazon Translate** renders any recipe in Hindi, English, Bengali, Tamil, Marathi or Punjabi. Translations are cached in DynamoDB, and the elder's original phrases are never translated |
 | 🤝 | **Community Kitchen** | Share a recipe with your state and city. The feed can be filtered by state (DynamoDB GSI), and people can leave comments and "I tried this ❤️" reactions. No login needed, just a name |
@@ -41,7 +42,7 @@ Ask for a written recipe and you get a shrug: *"Arre, bas andaaz se."* When that
 flowchart LR
     U["👵 Family<br/>browser / phone"] -->|"React + Vite + Tailwind<br/>react-router, Framer Motion"| A["AWS Amplify Hosting"]
     U -->|"POST {action}"| L["AWS Lambda<br/>Python 3.12<br/>Function URL"]
-    U -->|"presigned PUT / GET<br/>audio/{id}, listen/{id}/{lang}.mp3"| S3[("Amazon S3<br/>audio, transcripts,<br/>recipe audio")]
+    U -->|"presigned PUT / GET<br/>audio/{id}, listen/{id}/{lang}.mp3,<br/>cover/{id}.jpg, video/{id}.mp4"| S3[("Amazon S3<br/>audio, transcripts,<br/>recipe audio, photos, videos")]
     L -->|"StartTranscriptionJob<br/>IdentifyLanguage hi-IN / en-IN"| T["Amazon Transcribe"]
     T <-->|"audio in,<br/>transcripts/{id}.json out"| S3
     L -->|"Converse API<br/>apac.amazon.nova-lite-v1:0"| B["Amazon Bedrock"]
@@ -77,7 +78,10 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 | `upload_url` | Creates a recipe id with status `UPLOADING` and returns a presigned S3 PUT URL. The audio goes straight from the browser to S3 |
 | `start` | Starts Transcribe job `andaaz-{id}` with automatic language identification (`hi-IN`, `en-IN`) |
 | `status` | Polled every 4 s. It moves through `TRANSCRIBING`, then `WRITING` (Bedrock returns strict JSON, parsed robustly), then `DONE`. A conditional write stops overlapping polls from both calling Bedrock |
-| `list` / `get` | Family Cookbook, newest first; a single recipe with a presigned audio URL |
+| `list` / `get` | Family Cookbook, newest first (with a presigned cover URL per tile); a single recipe with presigned audio, cover and video URLs |
+| `media_upload_url` | Optional photo/video for a recipe: checks `kind` (`cover`/`video`), type (JPG/PNG/WebP, MP4/WebM) and declared size (photo ≤ 8 MB after compression, video ≤ 100 MB), returns a presigned PUT for `cover/{id}.*` or `video/{id}.*` |
+| `media_set` | Confirms the upload with `HeadObject` (re-checks the real size, deletes it if too big) and saves the key on the recipe. With `youtube` instead, it validates the link and stores just the 11-character video id. A new video replaces the old one |
+| `media_remove` | Deletes the photo or video from S3 and the recipe falls back to the default look |
 | `dish_info` | Story plus reference recipe for a regional dish from Bedrock, cached as `DISH#slug` |
 | `speak` | Polly MP3 (base64) for one Cook Mode step. For the Hindi voice, the step is first translated with Amazon Translate |
 | `translate` | Translates a whole recipe in parallel with Amazon Translate, cached per language on the item |
@@ -91,7 +95,7 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 |---|---|
 | **AWS Amplify Hosting** | Hosts the React SPA on a global CDN with HTTPS and SPA rewrite rules |
 | **AWS Lambda** (+ Function URL) | One Python 3.12 function serves the whole API. No API Gateway needed |
-| **Amazon S3** | Voice recordings (presigned PUT and GET), Transcribe output and cached Polly recipe audio; encrypted, all public access blocked |
+| **Amazon S3** | Voice recordings, dish photos and recipe videos (presigned PUT and GET), Transcribe output and cached Polly recipe audio; encrypted, all public access blocked |
 | **Amazon Transcribe** | Speech to text with `IdentifyLanguage` across Hindi and Indian English, which handles Hinglish |
 | **Amazon Bedrock** | Nova Lite (`apac.amazon.nova-lite-v1:0` inference profile) through the Converse API: vague amounts become measured quantities; dish stories and reference recipes |
 | **Amazon Polly** | *Kajal* neural voice (hi-IN and en-IN) for Suno (whole recipe) and Cook Mode step read-aloud; also generates the Hindi test and seed recordings |
@@ -104,7 +108,8 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 
 **Least-privilege IAM.** The Lambda role can only:
 - read and write its two tables;
-- `GetObject` and `PutObject` under `audio/*`, `transcripts/*` and `listen/*`;
+- `GetObject` and `PutObject` under `audio/*`, `transcripts/*`, `listen/*`, `cover/*` and `video/*`;
+- `DeleteObject` only under `cover/*` and `video/*` (replacing or removing a photo/video);
 - start and read Transcribe jobs named `andaaz-*`;
 - invoke the Nova Lite model;
 - call `polly:SynthesizeSpeech` and `translate:TranslateText`. Neither of these supports resource-level scoping.
@@ -181,6 +186,7 @@ node assets/make-icons.mjs && npx capacitor-assets generate --android
 ```bash
 python scripts/test_api.py              # full pipeline + every v2 action
 python scripts/test_api.py --listen <recipe-id>   # only the Suno (listen) checks
+python scripts/test_api.py --media <recipe-id>    # only the photo/video checks (skips recipes that already have media)
 python scripts/seed.py                  # 5 family recipes + community posts from 5 states
 ```
 
@@ -195,7 +201,12 @@ python scripts/seed.py                  # 5 family recipes + community posts fro
 
 - **Family spaces** with Amazon Cognito: private cookbooks shared by invite link
 - **"Ask Dadi" follow-ups**: Bedrock spots missing details ("how long do you roast the atta?") so the family can record a short answer
-- **Dish photos** with Amazon Rekognition tagging
+- **User accounts with Amazon Cognito**: sign in so each family owns its recipes (today anyone with the link can add a photo or video)
+- **Public profiles**: a cook's page with all their recipes
+- **Follow** favourite cooks and see their new recipes first
+- **Recipe-specific messages**: ask the cook a question right on their recipe
+- **Block / unblock** people you don't want to hear from
+- **Photo tagging** with Amazon Rekognition, and video transcoding/thumbnails with AWS Elemental MediaConvert
 - **More languages**: Gujarati, Telugu, Kannada, Malayalam and Odia through Transcribe and Translate
 - **Printed family cookbook**: export every recipe as a designed PDF to give at weddings and Diwali
 - **Voice search in Cook Mode**: "agla step" / "next step" to go hands-free

@@ -16,6 +16,9 @@ POST JSON {"action": ...}
   post       {id}                             -> {post, comments}
   comment    {post_id, name, text}            -> {comment}
   react      {post_id}                        -> {tried_count}
+  media_upload_url {id, kind: cover|video, ext, size} -> {url, contentType}  (presigned PUT to cover/{id}.* or video/{id}.*)
+  media_set  {id, kind, ext} | {id, kind: video, youtube} -> {item}     (verifies the upload, saves it on the recipe)
+  media_remove {id, kind}                     -> {item}
 """
 import base64
 import json
@@ -130,15 +133,21 @@ def load_item(rid):
     return item
 
 
+def signed_get(key, expires=3600):
+    try:
+        return s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=expires)
+    except ClientError:
+        return None
+
+
 def public_item(item):
-    out = {k: v for k, v in item.items() if k not in ("audio_key", "translations")}
-    if item.get("audio_key"):
-        try:
-            out["audio_url"] = s3.generate_presigned_url(
-                "get_object", Params={"Bucket": BUCKET, "Key": item["audio_key"]}, ExpiresIn=3600
-            )
-        except ClientError:
-            pass
+    hidden = ("audio_key", "translations", "cover_key", "video_key")
+    out = {k: v for k, v in item.items() if k not in hidden}
+    for key_field, url_field in (("audio_key", "audio_url"), ("cover_key", "cover_url"), ("video_key", "video_url")):
+        if item.get(key_field):
+            url = signed_get(item[key_field], 4 * 3600 if key_field == "video_key" else 3600)
+            if url:
+                out[url_field] = url
     return out
 
 
@@ -499,6 +508,8 @@ def action_list(_body):
             "title_hindi": r.get("title_hindi", ""), "servings": r.get("servings", ""),
             "total_time": r.get("total_time", ""), "story": r.get("story", ""),
             "ingredient_count": len(r.get("ingredients") or []),
+            "cover_url": signed_get(it["cover_key"]) if it.get("cover_key") else None,
+            "has_video": bool(it.get("video_key") or it.get("youtube_id")),
         })
     return {"items": out}
 
@@ -507,6 +518,113 @@ def action_get(body):
     rid = require_id(body)
     item = load_item(rid)
     return {"item": public_item(item)}
+
+
+# ---------------------------------------------------------------- optional cover photo / video
+# Both are optional and can be added at creation time or any time later.
+# Flow: media_upload_url -> browser PUTs the file straight to S3 -> media_set (verifies + saves).
+MEDIA = {
+    "cover": {"ext": {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"},
+              "max": 8 * 1024 * 1024, "field": "cover_key", "label": "photo"},
+    "video": {"ext": {"mp4": "video/mp4", "webm": "video/webm"},
+              "max": 100 * 1024 * 1024, "field": "video_key", "label": "video"},
+}
+YOUTUBE_RE = re.compile(
+    r"^(?:https?://)?(?:www\.|m\.|music\.)?(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|embed/|live/|v/)"
+    r"|youtube-nocookie\.com/embed/|youtu\.be/)([A-Za-z0-9_-]{11})(?:[?&#/].*)?$"
+)
+
+
+def media_spec(body):
+    kind = str(body.get("kind") or "").strip()
+    if kind not in MEDIA:
+        raise ApiError("kind must be 'cover' or 'video'.")
+    spec = MEDIA[kind]
+    ext = str(body.get("ext") or "").lower().lstrip(".")
+    if ext not in spec["ext"]:
+        names = ", ".join(sorted({e.upper() for e in spec["ext"] if e != "jpeg"}))
+        raise ApiError(f"Unsupported {spec['label']} type '.{ext}'. Use {names}.")
+    return kind, spec, ext
+
+
+def youtube_id(url):
+    m = YOUTUBE_RE.match(str(url or "").strip())
+    return m.group(1) if m else None
+
+
+def delete_quietly(key):
+    try:
+        s3.delete_object(Bucket=BUCKET, Key=key)
+    except ClientError:
+        log.warning("could not delete %s", key)
+
+
+def action_media_upload_url(body):
+    rid = require_id(body)
+    kind, spec, ext = media_spec(body)
+    size = int(body.get("size") or 0)
+    if size <= 0:
+        raise ApiError("File size is required.")
+    if size > spec["max"]:
+        raise ApiError(f"That {spec['label']} is over {spec['max'] // (1024 * 1024)} MB. Please pick a smaller one.")
+    load_item(rid)
+    content_type = spec["ext"][ext]
+    url = s3.generate_presigned_url(
+        "put_object",
+        Params={"Bucket": BUCKET, "Key": f"{kind}/{rid}.{ext}", "ContentType": content_type},
+        ExpiresIn=1800,
+    )
+    return {"url": url, "contentType": content_type}
+
+
+def action_media_set(body):
+    """Attach an uploaded cover/video (kind+ext), or a YouTube link (kind=video, youtube=url)."""
+    rid = require_id(body)
+    item = load_item(rid)
+    if str(body.get("kind") or "") == "video" and body.get("youtube"):
+        yt = youtube_id(body["youtube"])
+        if not yt:
+            raise ApiError("That doesn't look like a YouTube link. Paste a youtube.com or youtu.be link.")
+        if item.get("video_key"):
+            delete_quietly(item["video_key"])
+        updated = table.update_item(
+            Key={"id": rid}, UpdateExpression="SET youtube_id = :y REMOVE video_key",
+            ExpressionAttributeValues={":y": yt}, ReturnValues="ALL_NEW",
+        )["Attributes"]
+        return {"item": public_item(updated)}
+
+    kind, spec, ext = media_spec(body)
+    key = f"{kind}/{rid}.{ext}"
+    try:
+        head = s3.head_object(Bucket=BUCKET, Key=key)
+    except ClientError:
+        raise ApiError(f"We couldn't find the uploaded {spec['label']}. Please upload it again.")
+    if head.get("ContentLength", 0) > spec["max"]:
+        delete_quietly(key)
+        raise ApiError(f"That {spec['label']} is over {spec['max'] // (1024 * 1024)} MB. Please pick a smaller one.")
+    old = item.get(spec["field"])
+    if old and old != key:
+        delete_quietly(old)
+    expr = f"SET {spec['field']} = :k, media_updated_at = :t" + (" REMOVE youtube_id" if kind == "video" else "")
+    updated = table.update_item(
+        Key={"id": rid}, UpdateExpression=expr,
+        ExpressionAttributeValues={":k": key, ":t": now_ms()}, ReturnValues="ALL_NEW",
+    )["Attributes"]
+    return {"item": public_item(updated)}
+
+
+def action_media_remove(body):
+    rid = require_id(body)
+    kind = str(body.get("kind") or "")
+    if kind not in MEDIA:
+        raise ApiError("kind must be 'cover' or 'video'.")
+    item = load_item(rid)
+    field = MEDIA[kind]["field"]
+    if item.get(field):
+        delete_quietly(item[field])
+    expr = f"REMOVE {field}" + (", youtube_id" if kind == "video" else "")
+    updated = table.update_item(Key={"id": rid}, UpdateExpression=expr, ReturnValues="ALL_NEW")["Attributes"]
+    return {"item": public_item(updated)}
 
 # ---------------------------------------------------------------- shared helpers
 def clean(v, n):
@@ -972,6 +1090,9 @@ ACTIONS = {
     "post": action_post,
     "comment": action_comment,
     "react": action_react,
+    "media_upload_url": action_media_upload_url,
+    "media_set": action_media_set,
+    "media_remove": action_media_remove,
 }
 
 

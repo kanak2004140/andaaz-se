@@ -131,6 +131,14 @@ Resources:
                 - !Sub "${AudioBucket.Arn}/audio/*"
                 - !Sub "${AudioBucket.Arn}/transcripts/*"
                 - !Sub "${AudioBucket.Arn}/listen/*"   # cached Polly recipe audio
+                - !Sub "${AudioBucket.Arn}/cover/*"    # optional dish photo
+                - !Sub "${AudioBucket.Arn}/video/*"    # optional recipe video
+            - Sid: ReplaceOrRemoveRecipeMedia
+              Effect: Allow
+              Action: [s3:DeleteObject]
+              Resource:
+                - !Sub "${AudioBucket.Arn}/cover/*"
+                - !Sub "${AudioBucket.Arn}/video/*"
             - Sid: TranscribeJobs
               Effect: Allow
               Action: [transcribe:StartTranscriptionJob, transcribe:GetTranscriptionJob]

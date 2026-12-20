@@ -44,6 +44,10 @@ export const api = {
   post: (id) => call('post', { id }),
   comment: (post_id, name, text) => call('comment', { post_id, name, text }),
   react: (post_id) => call('react', { post_id }),
+  mediaUploadUrl: (id, kind, ext, size) => call('media_upload_url', { id, kind, ext, size }),
+  mediaSet: (id, kind, ext) => call('media_set', { id, kind, ext }),
+  mediaYouTube: (id, youtube) => call('media_set', { id, kind: 'video', youtube }),
+  mediaRemove: (id, kind) => call('media_remove', { id, kind }),
 }
 
 /** PUT the file to S3 with upload progress (fetch has no upload progress). */

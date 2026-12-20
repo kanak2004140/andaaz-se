@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { ChefHat, Clock, Copy, Printer, Quote, Volume2, Link2, Check, ChevronDown, Users, Share2, AlertCircle, Loader2, PartyPopper, ArrowLeft } from 'lucide-react'
+import { ChefHat, Clock, Copy, Printer, Quote, Volume2, Link2, Check, ChevronDown, ImagePlus, Users, Share2, AlertCircle, Loader2, PartyPopper, ArrowLeft } from 'lucide-react'
 import Page from '../components/Page'
 import { Rangoli } from '../components/Patterns'
 import ShareDialog from '../components/ShareDialog'
 import ListenPanel from '../components/ListenPanel'
+import { MediaEditor, RecipeVideo } from '../components/RecipeMedia'
 import { RecipeBody, ServingsScaler, ShoppingList, TranslateBar, WhatsAppIcon, copyText, recipeText } from '../components/RecipeParts'
 import { useRecipeView } from '../lib/useRecipeView'
 import { api } from '../api'
@@ -76,6 +77,12 @@ export default function Recipe() {
       )}
 
       <article className="card overflow-hidden">
+        {item.cover_url && (
+          <div className="relative h-56 sm:h-80 bg-cream-200">
+            <img src={item.cover_url} alt={r.title || item.title} className="absolute inset-0 size-full object-cover" />
+            <div className="absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-black/25 to-transparent" />
+          </div>
+        )}
         <header className="relative px-5 sm:px-9 pt-8 pb-7 border-b border-cream-300/70 bg-linear-to-br from-saffron-200/50 via-cream-100 to-cream-50 overflow-hidden">
           <Rangoli className="absolute -right-20 -top-20 size-72 text-saffron-500/10 no-print" petals={16} />
           <p className="relative eyebrow">From the family cookbook</p>
@@ -122,6 +129,13 @@ export default function Recipe() {
             </div>
           )}
 
+          {(item.video_url || item.youtube_id) && (
+            <div className="relative mt-4 no-print max-w-2xl">
+              <p className="text-sm font-semibold text-ink-700 mb-2">Dekhiye kaise banta hai · Watch it being made</p>
+              <RecipeVideo item={item} />
+            </div>
+          )}
+
           <div className="relative mt-6 flex flex-wrap gap-2 no-print">
             <Link to={`/recipe/${id}/cook`} state={{ item }} className="btn-primary">
               <ChefHat className="size-5" /> Start Cook Mode
@@ -131,6 +145,17 @@ export default function Recipe() {
               {shared ? 'Shared to community' : 'Share to Community'}
             </button>
           </div>
+          <details className="group relative mt-4 no-print max-w-2xl rounded-2xl bg-white/60 border border-cream-300">
+            <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between text-sm font-semibold text-ink-700">
+              <span className="flex items-center gap-2">
+                <ImagePlus className="size-4 text-saffron-600" /> {item.cover_url || item.video_url || item.youtube_id ? 'Photo & video' : 'Add a photo or video (optional)'}
+              </span>
+              <ChevronDown className="size-4 transition group-open:rotate-180" />
+            </summary>
+            <div className="px-4 pb-4">
+              <MediaEditor item={item} onChange={(next) => setItem((cur) => ({ ...cur, ...next, cover_url: next.cover_url, video_url: next.video_url, youtube_id: next.youtube_id }))} />
+            </div>
+          </details>
           {shared && (
             <p className="relative mt-2 text-sm text-ink-500 no-print">
               It's live in the{' '}

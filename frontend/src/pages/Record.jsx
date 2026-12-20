@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { Mic, Square, Upload, Trash2, Wand2, AlertCircle, RotateCcw } from 'lucide-react'
+import { Mic, Square, Upload, Trash2, Wand2, AlertCircle, RotateCcw, ChevronDown, ImagePlus } from 'lucide-react'
 import Page from '../components/Page'
 import Progress from '../components/Progress'
 import Waveform from '../components/Waveform'
 import { Rangoli } from '../components/Patterns'
 import { useRecorder } from '../useRecorder'
+import { MediaPicker } from '../components/RecipeMedia'
+import { isYouTube, uploadCover, uploadVideo } from '../lib/media'
 import { api, uploadToS3 } from '../api'
 
 const QUICK = ['Gajar ka halwa', 'Sarson ka saag', 'Gond ke laddoo', 'Litti Chokha', 'Masala chai', 'Undhiyu']
@@ -23,6 +25,8 @@ export default function Record() {
   const [uploadPct, setUploadPct] = useState(0)
   const [tick, setTick] = useState(0)
   const [error, setError] = useState('')
+  const [media, setMedia] = useState({ cover: null, video: null, youtube: '' })
+  const [mediaNote, setMediaNote] = useState('')
   const fileRef = useRef(null)
   const alive = useRef(true)
   const rec = useRecorder()
@@ -53,6 +57,18 @@ export default function Record() {
     rec.setFile(f)
   }
 
+  const attachMedia = async (id) => {
+    const jobs = []
+    if (media.cover) jobs.push(uploadCover(id, media.cover).then(() => true, () => 'photo'))
+    if (media.video) jobs.push(uploadVideo(id, media.video, (p) => setMediaNote(`Uploading your video… ${Math.round(p * 100)}%`)).then(() => true, () => 'video'))
+    else if (isYouTube(media.youtube)) jobs.push(api.mediaYouTube(id, media.youtube.trim()).then(() => true, () => 'video'))
+    if (!jobs.length) return false
+    const results = await Promise.all(jobs)
+    const failed = results.filter((x) => x !== true)
+    setMediaNote(failed.length ? `Your ${failed.join(' and ')} didn't upload. You can add it from the recipe page.` : '')
+    return true
+  }
+
   const submit = async () => {
     setError('')
     if (!title.trim()) return setError('Please give the dish a name first.')
@@ -66,14 +82,17 @@ export default function Record() {
       await uploadToS3(url, blob, ct || contentType, setUploadPct)
       await api.start(id)
       setStage('listen')
+      // Optional photo/video upload alongside recipe writing. A failure here never blocks the recipe.
+      const mediaJob = attachMedia(id)
       const started = Date.now()
       while (alive.current) {
         await sleep(POLL_MS)
         const s = await api.status(id)
         if (s.status === 'DONE') {
           setStage('ready')
+          const mediaChanged = await mediaJob
           await sleep(900)
-          navigate(`/recipe/${id}`, { state: { item: s.item, fresh: true } })
+          navigate(`/recipe/${id}`, { state: mediaChanged ? { fresh: true } : { item: s.item, fresh: true } })
           return
         }
         if (s.status === 'FAILED') throw new Error(s.error || 'Something went wrong while making the recipe.')
@@ -188,6 +207,18 @@ export default function Record() {
           </div>
         )}
 
+        <details className="group relative mt-6 rounded-2xl bg-cream-50/80 border border-cream-300">
+          <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between text-sm font-semibold text-ink-700">
+            <span className="flex items-center gap-2">
+              <ImagePlus className="size-4 text-saffron-600" /> Add a dish photo or video <span className="font-normal text-ink-500">(optional)</span>
+            </span>
+            <ChevronDown className="size-4 transition group-open:rotate-180" />
+          </summary>
+          <div className="px-4 pb-4">
+            <MediaPicker value={media} onChange={setMedia} disabled={busy} />
+          </div>
+        </details>
+
         <div className="relative mt-7 flex flex-col items-center gap-2">
           <button type="button" className="btn-deep text-lg px-8 py-4 w-full sm:w-auto" onClick={submit} disabled={!canSubmit}>
             <Wand2 className="size-5" /> Turn into recipe
@@ -203,6 +234,7 @@ export default function Record() {
       </section>
 
       {busy && <Progress stage={stage} uploadPct={uploadPct} tick={tick} />}
+      {busy && mediaNote && <p className="text-center text-sm text-ink-500" role="status">{mediaNote}</p>}
 
       {!busy && (
         <section className="grid sm:grid-cols-3 gap-3">

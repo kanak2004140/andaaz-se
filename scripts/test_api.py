@@ -11,8 +11,10 @@ Usage:
   python scripts/test_api.py --all                # seed every recipe in recipes_voice.py
   python scripts/test_api.py --api https://...    # override API URL (default: frontend/.env)
   python scripts/test_api.py --listen RECIPE_ID   # only the listen (audio-to-audio) tests
+  python scripts/test_api.py --media RECIPE_ID    # only the optional cover photo / video tests
 """
 import argparse
+import base64
 import json
 import os
 import shutil
@@ -206,6 +208,77 @@ def test_listen(api, rid):
     print("  listen bad language -> 400 OK")
 
 
+# 1x1 white JPEG: a real image, so a browser could render it.
+TINY_JPEG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////"
+    "////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA="
+)
+
+
+def expect_400(api, action, **payload):
+    try:
+        call(api, action, **payload)
+    except RuntimeError as e:
+        assert "HTTP 400" in str(e), e
+        return
+    raise SystemExit(f"{action} {payload} should have been refused")
+
+
+def put_bytes(url, data, content_type):
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": content_type}, method="PUT")
+    with urllib.request.urlopen(req, timeout=120) as r:
+        assert r.status in (200, 204), r.status
+
+
+def test_media(api, rid):
+    """Optional cover photo + video: presigned PUT, attach, YouTube link, replace, remove."""
+    item = call(api, "get", id=rid)["item"]
+    if item.get("cover_url") or item.get("video_url") or item.get("youtube_id"):
+        print("  media tests skipped: this recipe already has a photo/video (the test would remove it)")
+        return
+    expect_400(api, "media_upload_url", id=rid, kind="poster", ext="jpg", size=10)
+    expect_400(api, "media_upload_url", id=rid, kind="cover", ext="gif", size=10)
+    expect_400(api, "media_upload_url", id=rid, kind="video", ext="mp4", size=101 * 1024 * 1024)
+    expect_400(api, "media_upload_url", id=rid, kind="video", ext="mov", size=10)
+    expect_400(api, "media_set", id=rid, kind="cover", ext="png")  # never uploaded
+    expect_400(api, "media_set", id=rid, kind="video", youtube="https://example.com/watch?v=dQw4w9WgXcQ")
+    print("  media validation -> 400 OK")
+
+    up = call(api, "media_upload_url", id=rid, kind="cover", ext="jpg", size=len(TINY_JPEG))
+    assert up["contentType"] == "image/jpeg" and "/cover/" in up["url"], up
+    put_bytes(up["url"], TINY_JPEG, up["contentType"])
+    it = call(api, "media_set", id=rid, kind="cover", ext="jpg")["item"]
+    assert "cover_key" not in it and it["cover_url"].startswith("https://"), it.keys()
+    with urllib.request.urlopen(it["cover_url"], timeout=30) as r:
+        assert r.read() == TINY_JPEG, "cover bytes differ"
+    row = next(x for x in call(api, "list")["items"] if x["id"] == rid)
+    assert row["cover_url"], "list has no cover_url"
+    print("  cover photo upload -> get/list OK")
+
+    it = call(api, "media_set", id=rid, kind="video", youtube="https://youtu.be/dQw4w9WgXcQ?si=test")["item"]
+    assert it["youtube_id"] == "dQw4w9WgXcQ" and not it.get("video_url")
+    assert next(x for x in call(api, "list")["items"] if x["id"] == rid)["has_video"]
+    print("  YouTube link OK")
+
+    fake_video = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 2048
+    up = call(api, "media_upload_url", id=rid, kind="video", ext="mp4", size=len(fake_video))
+    assert up["contentType"] == "video/mp4" and "/video/" in up["url"]
+    put_bytes(up["url"], fake_video, up["contentType"])
+    it = call(api, "media_set", id=rid, kind="video", ext="mp4")["item"]
+    assert it["video_url"].startswith("https://") and not it.get("youtube_id"), "file video should replace YouTube"
+    req = urllib.request.Request(it["video_url"], headers={"Range": "bytes=0-11"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        assert r.status == 206 and r.read() == fake_video[:12], "video range request failed"
+    print("  video upload replaces YouTube, range requests OK")
+
+    call(api, "media_remove", id=rid, kind="video")
+    it = call(api, "media_remove", id=rid, kind="cover")["item"]
+    assert not (it.get("cover_url") or it.get("video_url") or it.get("youtube_id")), it.keys()
+    row = next(x for x in call(api, "list")["items"] if x["id"] == rid)
+    assert not row["cover_url"] and not row["has_video"]
+    print("  media_remove OK (recipe back to the default look)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", default=api_url_from_env())
@@ -213,6 +286,7 @@ def main():
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--features", metavar="RECIPE_ID", help="only run v2 feature tests against an existing recipe id")
     ap.add_argument("--listen", metavar="RECIPE_ID", help="only run the listen (audio-to-audio) tests against an existing recipe id")
+    ap.add_argument("--media", metavar="RECIPE_ID", help="only run the cover photo / video tests against an existing recipe id")
     ap.add_argument("--skip-features", action="store_true")
     args = ap.parse_args()
     if not args.api:
@@ -234,6 +308,11 @@ def main():
         test_listen(args.api, args.listen)
         print("\nALL TESTS PASSED")
         return
+    if args.media:
+        print("\n=== media ===")
+        test_media(args.api, args.media)
+        print("\nALL TESTS PASSED")
+        return
     if args.features:
         test_features(args.api, args.features)
         print("\nALL TESTS PASSED")
@@ -244,6 +323,8 @@ def main():
     ids = [run_one(args.api, r) for r in todo]
     if not args.skip_features:
         test_features(args.api, ids[0])
+        print("\n=== media ===")
+        test_media(args.api, ids[0])
     print("\nALL TESTS PASSED")
 
 
