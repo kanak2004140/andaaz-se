@@ -1,12 +1,18 @@
+import { idToken } from './lib/auth'
+
 const API_URL = (import.meta.env.VITE_API_URL || '').trim()
 
 async function call(action, payload = {}) {
   if (!API_URL) throw new Error('The app is not connected to its backend yet (VITE_API_URL is missing).')
+  // Logged-in users send their Cognito ID token; the Lambda verifies it (JWKS). Guests send nothing.
+  const token = await idToken()
+  const headers = { 'content-type': 'application/json' }
+  if (token) headers.authorization = `Bearer ${token}`
   let res
   try {
     res = await fetch(API_URL, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: JSON.stringify({ action, ...payload }),
     })
   } catch {
@@ -42,7 +48,8 @@ export const api = {
   share: (payload) => call('share', payload),
   feed: (state) => call('feed', state ? { state } : {}),
   post: (id) => call('post', { id }),
-  comment: (post_id, name, text) => call('comment', { post_id, name, text }),
+  comment: (post_id, text) => call('comment', { post_id, text }),
+  me: () => call('me'),
   react: (post_id) => call('react', { post_id }),
   mediaUploadUrl: (id, kind, ext, size) => call('media_upload_url', { id, kind, ext, size }),
   mediaSet: (id, kind, ext) => call('media_set', { id, kind, ext }),

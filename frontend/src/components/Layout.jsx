@@ -1,6 +1,7 @@
 import { NavLink, Link } from 'react-router'
 import { BookHeart, Compass, Mic, Users, Home } from 'lucide-react'
 import { Rangoli } from './Patterns'
+import UserMenu from './UserMenu'
 
 const NAV = [
   { to: '/explore', label: 'Explore India', short: 'Explore', icon: Compass },
@@ -32,7 +33,7 @@ export default function Layout({ children }) {
       <header className="no-print sticky top-0 z-40 border-b border-cream-300/70 bg-cream-100/85 backdrop-blur-md pt-[env(safe-area-inset-top)]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Logo />
-          <nav className="hidden md:flex items-center gap-1">
+          <nav className="hidden md:flex items-center gap-1 ml-auto">
             {NAV.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}
@@ -47,9 +48,12 @@ export default function Layout({ children }) {
               </NavLink>
             ))}
           </nav>
-          <Link to="/record" className="md:hidden btn-primary px-4 py-2 text-sm">
-            <Mic className="size-4" /> Record
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link to="/record" className="md:hidden btn-primary px-4 py-2 text-sm">
+              <Mic className="size-4" /> Record
+            </Link>
+            <UserMenu />
+          </div>
         </div>
       </header>
 
@@ -65,7 +69,7 @@ export default function Layout({ children }) {
           <p className="text-sm text-ink-500 sm:text-right">
             <span className="font-semibold text-ink-700">Built on AWS</span>
             <br />
-            Amplify · Lambda · S3 · Transcribe · Bedrock · Polly · Translate · DynamoDB
+            Amplify · Lambda · S3 · Cognito · Transcribe · Bedrock · Polly · Translate · DynamoDB
             <br />
             <span className="text-xs text-ink-300">Transcribe, Translate &amp; Polly on AWS · Gemini writes recipes until Bedrock access opens</span>
           </p>

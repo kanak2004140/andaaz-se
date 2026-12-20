@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { MapPin, ChefHat, ArrowLeft, ArrowRight, Send, Loader2, AlertCircle, MessageCircle, Clock } from 'lucide-react'
+import { MapPin, ChefHat, ArrowLeft, ArrowRight, Send, Loader2, AlertCircle, MessageCircle, Clock, LogIn } from 'lucide-react'
 import Page from '../components/Page'
 import { TriedButton } from './Community'
-import { api, myName } from '../api'
+import { api } from '../api'
+import { useAuth, useRequireLogin } from '../components/AuthProvider'
 
 export default function Post() {
   const { postId } = useParams()
   const [post, setPost] = useState(null)
   const [comments, setComments] = useState([])
   const [error, setError] = useState('')
-  const [name, setName] = useState(myName.get())
+  const { user } = useAuth()
+  const requireLogin = useRequireLogin()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState('')
@@ -28,11 +30,11 @@ export default function Post() {
   const submit = async (e) => {
     e.preventDefault()
     setFormError('')
-    if (!name.trim() || !text.trim()) return setFormError('Please add your name and a comment.')
+    if (!requireLogin()) return
+    if (!text.trim()) return setFormError('Please write a comment first.')
     setBusy(true)
     try {
-      myName.set(name.trim())
-      const { comment } = await api.comment(postId, name.trim(), text.trim())
+      const { comment } = await api.comment(postId, text.trim())
       setComments((c) => [...c, comment])
       setText('')
     } catch (err) {
@@ -117,14 +119,22 @@ export default function Post() {
           ))}
           {comments.length === 0 && <li className="text-ink-500">No comments yet. Made it? Tell them how it turned out!</li>}
         </ul>
+        {!user ? (
+          <button type="button" onClick={requireLogin} className="btn-ghost mt-6">
+            <LogIn className="size-4" /> Log in to comment
+          </button>
+        ) : (
         <form onSubmit={submit} className="mt-6 grid gap-3">
-          <input className="input" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
+          <p className="text-sm text-ink-500">
+            Commenting as <span className="font-semibold text-ink-700">@{user.username}</span>
+          </p>
           <textarea className="input min-h-24" placeholder="Made this today! My tip: …" value={text} onChange={(e) => setText(e.target.value)} maxLength={600} />
           {formError && <p className="text-sm text-chili-700">{formError}</p>}
           <button className="btn-primary justify-self-start" disabled={busy}>
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} Post comment
           </button>
         </form>
+        )}
       </section>
     </Page>
   )

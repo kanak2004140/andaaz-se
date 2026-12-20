@@ -93,6 +93,58 @@ Resources:
             - { AttributeName: created_at, KeyType: RANGE }
           Projection: { ProjectionType: ALL }
 
+  # ---------- Accounts (Amazon Cognito) ----------
+  # Username + password + email. Sign-in with the username or the (verified) email.
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: andaaz-se-users
+      AliasAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: false
+          RequireUppercase: false
+          RequireNumbers: false
+          RequireSymbols: false
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Required: true
+          Mutable: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      VerificationMessageTemplate:
+        DefaultEmailOption: CONFIRM_WITH_CODE
+        EmailSubject: "Andaaz Se - your verification code"
+        EmailMessage: "Namaste! Your Andaaz Se verification code is {####}"
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: false
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: andaaz-se-web
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      IdTokenValidity: 60
+      AccessTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        IdToken: minutes
+        AccessToken: minutes
+        RefreshToken: days
+
   # ---------- Compute ----------
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -109,12 +161,14 @@ Resources:
           MODEL_ID: !Ref ModelId
           GEMINI_API_KEY: !Ref GeminiApiKey
           GEMINI_MODEL: !Ref GeminiModel
+          USER_POOL_ID: !Ref UserPool
+          USER_POOL_CLIENT_ID: !Ref UserPoolClient
       FunctionUrlConfig:
         AuthType: NONE
         Cors:
           AllowOrigins: ["*"]
           AllowMethods: [POST]
-          AllowHeaders: [content-type]
+          AllowHeaders: [content-type, authorization]
           MaxAge: 86400
       Policies:
         # Least privilege: only this table, this bucket's two prefixes,
@@ -176,3 +230,7 @@ Outputs:
     Value: !Ref RecipesTable
   CommunityTableName:
     Value: !Ref CommunityTable
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient

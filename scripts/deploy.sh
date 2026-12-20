@@ -27,16 +27,27 @@ deploy_backend() {
   $SAM deploy --no-confirm-changeset --no-fail-on-empty-changeset "${overrides[@]}"
 }
 
-function_url() {
-  aws cloudformation describe-stacks --region $REGION --stack-name $STACK \
-    --query "Stacks[0].Outputs[?OutputKey=='FunctionUrl'].OutputValue" --output text
+stack_output() {
+  local v="" i
+  for i in 1 2 3 4; do  # retry flaky connections; an empty value would silently ship a broken build
+    v="$(aws cloudformation describe-stacks --region $REGION --stack-name $STACK \
+      --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text 2>/dev/null || true)"
+    [ -n "$v" ] && [ "$v" != "None" ] && { echo "$v"; return; }
+    sleep 2
+  done
+  echo "Could not read stack output $1" >&2
+  exit 1
 }
+function_url() { stack_output FunctionUrl; }
 
 deploy_frontend() {
   local url; url="$(function_url)"
   echo "==> API: $url"
   cd "$ROOT/frontend"
-  echo "VITE_API_URL=$url" > .env
+  local pool client
+  pool="$(stack_output UserPoolId)"
+  client="$(stack_output UserPoolClientId)"
+  printf 'VITE_API_URL=%s\nVITE_USER_POOL_ID=%s\nVITE_USER_POOL_CLIENT_ID=%s\n' "$url" "$pool" "$client" > .env
   [ -d node_modules ] || npm install --no-audit --no-fund
   npm run build
 
@@ -72,7 +83,7 @@ EOF
   dep="$(aws amplify create-deployment --region $REGION --app-id "$app_id" --branch-name $BRANCH --output json)"
   job="$(echo "$dep" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["jobId"])')"
   upload="$(echo "$dep" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["zipUploadUrl"])')"
-  curl -sS --fail -X PUT -H "Content-Type: application/zip" --data-binary "@$zip" "$upload"
+  curl -sS --fail --connect-timeout 20 --retry 5 --retry-all-errors -X PUT -H "Content-Type: application/zip" --data-binary "@$zip" "$upload"
   aws amplify start-deployment --region $REGION --app-id "$app_id" --branch-name $BRANCH --job-id "$job" >/dev/null
 
   local status=PENDING

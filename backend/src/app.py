@@ -34,6 +34,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
+import auth
 import fallback
 from fallback import FallbackError
 
@@ -126,6 +127,26 @@ def require_id(body):
     return rid
 
 
+def current_user(body):
+    """The verified Cognito username for this request, or None for a guest."""
+    claims = body.get("_auth")
+    return claims["cognito:username"] if claims else None
+
+
+def require_user(body):
+    user = current_user(body)
+    if not user:
+        raise ApiError(body.get("_auth_error") or "Please log in to do that.", 401)
+    return user
+
+
+def require_recipe_owner(body, item):
+    """Recipes recorded while logged in can only be changed by their owner. Older guest recipes stay open."""
+    owner = item.get("owner")
+    if owner and owner != current_user(body):
+        raise ApiError("Only the cook who added this recipe can change it.", 403)
+
+
 def load_item(rid):
     item = table.get_item(Key={"id": rid}).get("Item")
     if not item:
@@ -171,10 +192,13 @@ def action_upload_url(body):
         Params={"Bucket": BUCKET, "Key": key, "ContentType": content_type},
         ExpiresIn=900,
     )
-    table.put_item(Item={
+    new_item = {
         "id": rid, "title": title, "cook": cook, "status": "UPLOADING",
         "audio_key": key, "ext": ext, "created_at": now_ms(),
-    })
+    }
+    if current_user(body):
+        new_item["owner"] = current_user(body)
+    table.put_item(Item=new_item)
     return {"id": rid, "url": url, "contentType": content_type}
 
 
@@ -567,7 +591,7 @@ def action_media_upload_url(body):
         raise ApiError("File size is required.")
     if size > spec["max"]:
         raise ApiError(f"That {spec['label']} is over {spec['max'] // (1024 * 1024)} MB. Please pick a smaller one.")
-    load_item(rid)
+    require_recipe_owner(body, load_item(rid))
     content_type = spec["ext"][ext]
     url = s3.generate_presigned_url(
         "put_object",
@@ -581,6 +605,7 @@ def action_media_set(body):
     """Attach an uploaded cover/video (kind+ext), or a YouTube link (kind=video, youtube=url)."""
     rid = require_id(body)
     item = load_item(rid)
+    require_recipe_owner(body, item)
     if str(body.get("kind") or "") == "video" and body.get("youtube"):
         yt = youtube_id(body["youtube"])
         if not yt:
@@ -619,6 +644,7 @@ def action_media_remove(body):
     if kind not in MEDIA:
         raise ApiError("kind must be 'cover' or 'video'.")
     item = load_item(rid)
+    require_recipe_owner(body, item)
     field = MEDIA[kind]["field"]
     if item.get(field):
         delete_quietly(item[field])
@@ -979,14 +1005,19 @@ def require_post_id(body, field="post_id"):
     return pid
 
 
+def display_name(user):
+    """Public name for a user: their profile's display name, else the username."""
+    prof = community.get_item(Key={"pk": f"USER#{user}", "sk": "PROFILE"}).get("Item") or {}
+    return prof.get("display_name") or user
+
+
 def action_share(body):
+    user = require_user(body)
     rid = require_id({"id": body.get("recipe_id")})
-    name = clean(body.get("name"), 60)
+    name = display_name(user)
     state = clean(body.get("state"), 60)
     city = clean(body.get("city"), 60)
     note = clean(body.get("note"), 500)
-    if not name:
-        raise ApiError("Please tell the community your name.")
     if not state:
         raise ApiError("Please pick your state.")
     item = load_item(rid)
@@ -996,7 +1027,7 @@ def action_share(body):
     pid = uuid.uuid4().hex
     post = {
         "pk": f"POST#{pid}", "sk": "META", "id": pid, "feed_pk": "FEED", "created_at": now_ms(),
-        "recipe_id": rid, "name": name, "state": state, "city": city, "note": note,
+        "recipe_id": rid, "author": user, "name": name, "state": state, "city": city, "note": note,
         "title": item.get("title") or r.get("title", ""), "title_hindi": r.get("title_hindi", ""),
         "cook": item.get("cook", ""), "story": r.get("story", ""), "total_time": r.get("total_time", ""),
         "servings": r.get("servings", ""), "ingredient_count": len(r.get("ingredients") or []),
@@ -1035,11 +1066,12 @@ def action_post(body):
 
 
 def action_comment(body):
+    user = require_user(body)
     pid = require_post_id(body)
-    name = clean(body.get("name"), 60)
+    name = display_name(user)
     text = clean(body.get("text"), 600)
-    if not name or not text:
-        raise ApiError("Please add your name and a comment.")
+    if not text:
+        raise ApiError("Please write a comment first.")
     ts = now_ms()
     try:
         community.update_item(
@@ -1053,13 +1085,26 @@ def action_comment(body):
             raise ApiError("This post was not found.", 404)
         raise
     comment = {"pk": f"POST#{pid}", "sk": f"COMMENT#{ts}#{uuid.uuid4().hex[:6]}",
-               "name": name, "text": text, "created_at": ts}
+               "author": user, "name": name, "text": text, "created_at": ts}
     community.put_item(Item=comment)
     return {"comment": comment}
 
 
 def action_react(body):
+    user = require_user(body)
     pid = require_post_id(body)
+    try:
+        community.put_item(
+            Item={"pk": f"USER#{user}", "sk": f"LIKE#{pid}", "created_at": now_ms()},
+            ConditionExpression="attribute_not_exists(pk)",
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        post = community.get_item(Key={"pk": f"POST#{pid}", "sk": "META"}).get("Item")
+        if not post:
+            raise ApiError("This post was not found.", 404)
+        return {"tried_count": post.get("tried_count", 0), "liked": True, "already": True}
     try:
         res = community.update_item(
             Key={"pk": f"POST#{pid}", "sk": "META"},
@@ -1072,7 +1117,13 @@ def action_react(body):
         if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
             raise ApiError("This post was not found.", 404)
         raise
-    return {"tried_count": res["Attributes"]["tried_count"]}
+    return {"tried_count": res["Attributes"]["tried_count"], "liked": True}
+
+
+def action_me(body):
+    user = require_user(body)
+    claims = body["_auth"]
+    return {"username": user, "email": claims.get("email", ""), "email_verified": claims.get("email_verified", False)}
 
 
 ACTIONS = {
@@ -1093,6 +1144,7 @@ ACTIONS = {
     "media_upload_url": action_media_upload_url,
     "media_set": action_media_set,
     "media_remove": action_media_remove,
+    "me": action_me,
 }
 
 
@@ -1112,6 +1164,18 @@ def handler(event, _context):
             raise ApiError("Request body must be valid JSON.")
         if not isinstance(body, dict):
             raise ApiError("Request body must be a JSON object.")
+        # Identity comes only from a verified Cognito ID token, never from the body.
+        body.pop("_auth", None)
+        body.pop("_auth_error", None)
+        token = auth.token_from_event(event)
+        if token:
+            try:
+                body["_auth"] = auth.verify_id_token(token)
+            except auth.AuthError as e:
+                body["_auth_error"] = str(e)  # reads carry on as a guest; writes get a 401
+            except Exception:
+                log.exception("token verification failed")
+                body["_auth_error"] = "We couldn't check your login. Please try again."
         action = body.get("action")
         fn = ACTIONS.get(action)
         if not fn:

@@ -9,6 +9,7 @@ import { MediaEditor, RecipeVideo } from '../components/RecipeMedia'
 import { RecipeBody, ServingsScaler, ShoppingList, TranslateBar, WhatsAppIcon, copyText, recipeText } from '../components/RecipeParts'
 import { useRecipeView } from '../lib/useRecipeView'
 import { api } from '../api'
+import { useRequireLogin } from '../components/AuthProvider'
 
 export default function Recipe() {
   const { id } = useParams()
@@ -18,6 +19,7 @@ export default function Recipe() {
   const [error, setError] = useState('')
   const [copied, setCopied] = useState('')
   const [shareOpen, setShareOpen] = useState(false)
+  const requireLogin = useRequireLogin()
   const [shared, setShared] = useState(null)
   const fresh = location.state?.fresh
 
@@ -140,7 +142,7 @@ export default function Recipe() {
             <Link to={`/recipe/${id}/cook`} state={{ item }} className="btn-primary">
               <ChefHat className="size-5" /> Start Cook Mode
             </Link>
-            <button className="btn-ghost" onClick={() => setShareOpen(true)} disabled={!!shared}>
+            <button className="btn-ghost" onClick={() => requireLogin() && setShareOpen(true)} disabled={!!shared}>
               {shared ? <Check className="size-4 text-cardamom-500" /> : <Share2 className="size-4 text-saffron-600" />}
               {shared ? 'Shared to community' : 'Share to Community'}
             </button>

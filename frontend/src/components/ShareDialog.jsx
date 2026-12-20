@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X, Send, Loader2, AlertCircle } from 'lucide-react'
 import { STATE_NAMES } from '../lib/dishes'
-import { api, myName } from '../api'
+import { api } from '../api'
+import { useAuth } from './AuthProvider'
 
 /** Share a family recipe to the Community Kitchen. If recipeId is not given, lets the user pick one. */
 export default function ShareDialog({ open, onClose, recipeId, onShared }) {
   const [recipes, setRecipes] = useState(null)
-  const [form, setForm] = useState({ recipe_id: recipeId || '', name: myName.get(), state: '', city: '', note: '' })
+  const { user } = useAuth()
+  const [form, setForm] = useState({ recipe_id: recipeId || '', state: '', city: '', note: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -24,11 +26,9 @@ export default function ShareDialog({ open, onClose, recipeId, onShared }) {
     e.preventDefault()
     setError('')
     if (!form.recipe_id) return setError('Pick a recipe to share.')
-    if (!form.name.trim()) return setError('Please add your name.')
     if (!form.state) return setError('Please pick your state.')
     setBusy(true)
     try {
-      myName.set(form.name.trim())
       const { post } = await api.share(form)
       onShared?.(post)
       onClose()
@@ -80,10 +80,11 @@ export default function ShareDialog({ open, onClose, recipeId, onShared }) {
                   </select>
                 </label>
               )}
-              <label className="block">
-                <span className="block text-sm font-semibold text-ink-700 mb-1.5">Your name</span>
-                <input className="input" value={form.name} onChange={set('name')} maxLength={60} placeholder="e.g. Priya" />
-              </label>
+              {user && (
+                <p className="text-sm text-ink-500">
+                  Sharing as <span className="font-semibold text-ink-700">@{user.username}</span>
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
                   <span className="block text-sm font-semibold text-ink-700 mb-1.5">State</span>

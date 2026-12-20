@@ -14,6 +14,11 @@ const CookMode = lazy(() => import('./pages/CookMode'))
 const Cookbook = lazy(() => import('./pages/Cookbook'))
 const Community = lazy(() => import('./pages/Community'))
 const Post = lazy(() => import('./pages/Post'))
+const Login = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Login })))
+const Signup = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Signup })))
+const Verify = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Verify })))
+const Forgot = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Forgot })))
+const Profile = lazy(() => import('./pages/Profile'))
 
 function Loading() {
   return (
@@ -66,6 +71,11 @@ export default function App() {
           <Route path="/cookbook" element={<Cookbook />} />
           <Route path="/community" element={<Community />} />
           <Route path="/community/:postId" element={<Post />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+          <Route path="/verify" element={<Verify />} />
+          <Route path="/forgot" element={<Forgot />} />
+          <Route path="/u/:username" element={<Profile />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </AnimatePresence>

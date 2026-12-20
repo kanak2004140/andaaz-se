@@ -6,6 +6,7 @@ import ShareDialog from '../components/ShareDialog'
 import { Rangoli } from '../components/Patterns'
 import { STATE_NAMES } from '../lib/dishes'
 import { api } from '../api'
+import { useAuth, useRequireLogin } from '../components/AuthProvider'
 
 const ago = (ts) => {
   const s = (Date.now() - Number(ts)) / 1000
@@ -16,13 +17,17 @@ const ago = (ts) => {
 }
 
 export function TriedButton({ post, onChange, size = 'md' }) {
-  const key = `andaaz:tried:${post.id}`
-  const [tried, setTried] = useState(() => localStorage.getItem(key) === '1')
+  const { user } = useAuth()
+  const requireLogin = useRequireLogin()
+  const key = `andaaz:tried:${user?.username || ''}:${post.id}`
+  const [tried, setTried] = useState(false)
+  useEffect(() => setTried(Boolean(user) && localStorage.getItem(key) === '1'), [key, user])
   const [count, setCount] = useState(Number(post.tried_count || 0))
   const [pop, setPop] = useState(false)
   const click = async (e) => {
     e.preventDefault()
     e.stopPropagation()
+    if (!requireLogin()) return
     if (tried) return
     setTried(true)
     setCount((c) => c + 1)
@@ -31,9 +36,12 @@ export function TriedButton({ post, onChange, size = 'md' }) {
     try {
       const r = await api.react(post.id)
       setCount(Number(r.tried_count))
+      if (r.already) setPop(false)
       onChange?.(Number(r.tried_count))
     } catch {
-      /* optimistic */
+      setTried(false)
+      setCount((c) => c - 1)
+      localStorage.removeItem(key)
     }
   }
   return (
@@ -55,6 +63,7 @@ export default function Community() {
   const [items, setItems] = useState(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
+  const requireLogin = useRequireLogin()
 
   const load = () => {
     setItems(null)
@@ -73,7 +82,7 @@ export default function Community() {
         <p className="relative font-hand text-xl text-saffron-200">Ek rasoi, poora Bharat</p>
         <h1 className="relative mt-1 font-display text-4xl sm:text-5xl">Community Kitchen</h1>
         <p className="relative mt-2 max-w-xl text-cream-100">Family recipes shared by home cooks from every corner of India. Try one and tell them how it went.</p>
-        <button className="relative btn mt-6 px-6 py-3.5 bg-cream-50 text-saffron-700 hover:bg-white" onClick={() => setOpen(true)}>
+        <button className="relative btn mt-6 px-6 py-3.5 bg-cream-50 text-saffron-700 hover:bg-white" onClick={() => requireLogin() && setOpen(true)}>
           <Plus className="size-5" /> Share a family recipe
         </button>
       </div>

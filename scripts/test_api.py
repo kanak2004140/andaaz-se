@@ -12,6 +12,7 @@ Usage:
   python scripts/test_api.py --api https://...    # override API URL (default: frontend/.env)
   python scripts/test_api.py --listen RECIPE_ID   # only the listen (audio-to-audio) tests
   python scripts/test_api.py --media RECIPE_ID    # only the optional cover photo / video tests
+  python scripts/test_api.py --auth [RECIPE_ID]   # only the account tests (Cognito test users, deleted afterwards)
 """
 import argparse
 import base64
@@ -20,6 +21,7 @@ import os
 import shutil
 import subprocess
 import sys
+import secrets
 import time
 import urllib.error
 import urllib.request
@@ -76,10 +78,12 @@ def synthesize(recipe):
     return out
 
 
-def call(api, action, **payload):
+def call(api, action, token=None, **payload):
+    headers = {"content-type": "application/json"}
+    if token:
+        headers["authorization"] = f"Bearer {token}"
     req = urllib.request.Request(
-        api, data=json.dumps({"action": action, **payload}).encode(),
-        headers={"content-type": "application/json"}, method="POST",
+        api, data=json.dumps({"action": action, **payload}).encode(), headers=headers, method="POST",
     )
     try:
         with urllib.request.urlopen(req, timeout=70) as r:
@@ -166,17 +170,120 @@ def test_features(api, rid):
     print(f"  translate dish -> bn OK: {t['title']}")
 
     test_listen(api, rid)
+    test_auth(api, rid)
 
-    post = call(api, "share", recipe_id=rid, name="Test Cook", state="Bihar", city="Patna", note="Automated test post")["post"]
-    pid = post["id"]
-    c = call(api, "comment", post_id=pid, name="Tester", text="Made it, loved it!")["comment"]
-    n = call(api, "react", post_id=pid)["tried_count"]
-    got = call(api, "post", id=pid)
-    assert got["post"]["comment_count"] == 1 and len(got["comments"]) == 1 and n == 1
-    feed = call(api, "feed", state="Bihar")["items"]
-    assert any(p["id"] == pid for p in feed), "post missing from state feed"
-    print(f"  share/comment/react/post/feed OK (post {pid})")
-    return pid
+
+# ---------------------------------------------------------------- accounts (Amazon Cognito)
+def aws_json(*args, tries=4):
+    for i in range(tries):  # retry transient connect timeouts
+        r = subprocess.run([aws_cli(), *args, "--region", "ap-south-1", "--output", "json"],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            return json.loads(r.stdout) if r.stdout.strip() else {}
+        if "timeout" not in r.stderr.lower() or i == tries - 1:
+            raise subprocess.CalledProcessError(r.returncode, args[:2], r.stdout, r.stderr)
+        time.sleep(2)
+
+
+def stack_outputs():
+    outs = aws_json("cloudformation", "describe-stacks", "--stack-name", "andaaz-se")["Stacks"][0]["Outputs"]
+    return {o["OutputKey"]: o["OutputValue"] for o in outs}
+
+
+class TestUsers:
+    """Creates confirmed Cognito users through the admin API; deletes them (and their test data) on exit."""
+
+    def __init__(self):
+        o = stack_outputs()
+        self.pool, self.client, self.table = o["UserPoolId"], o["UserPoolClientId"], o["CommunityTableName"]
+        self.users, self.posts = [], []
+
+    def create(self, prefix="test"):
+        name = f"{prefix}_{secrets.token_hex(4)}"
+        password = "Tt-" + secrets.token_urlsafe(12)
+        aws_json("cognito-idp", "admin-create-user", "--user-pool-id", self.pool, "--username", name,
+                 "--user-attributes", f"Name=email,Value={name}@example.com", "Name=email_verified,Value=true",
+                 "--message-action", "SUPPRESS")
+        self.users.append(name)
+        aws_json("cognito-idp", "admin-set-user-password", "--user-pool-id", self.pool, "--username", name,
+                 "--password", password, "--permanent")
+        res = aws_json("cognito-idp", "initiate-auth", "--client-id", self.client, "--auth-flow", "USER_PASSWORD_AUTH",
+                       "--auth-parameters", f"USERNAME={name},PASSWORD={password}")
+        return name, res["AuthenticationResult"]["IdToken"]
+
+    def _delete_pk(self, pk):
+        items = aws_json("dynamodb", "query", "--table-name", self.table, "--key-condition-expression", "pk = :p",
+                         "--expression-attribute-values", json.dumps({":p": {"S": pk}}),
+                         "--projection-expression", "pk, sk").get("Items", [])
+        for it in items:
+            aws_json("dynamodb", "delete-item", "--table-name", self.table, "--key", json.dumps(it))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        for pid in self.posts:
+            self._delete_pk(f"POST#{pid}")
+        for name in self.users:
+            self._delete_pk(f"USER#{name}")
+            try:
+                aws_json("cognito-idp", "admin-delete-user", "--user-pool-id", self.pool, "--username", name)
+            except subprocess.CalledProcessError:
+                print(f"  WARNING: could not delete test user {name}")
+        print(f"  cleanup OK: deleted {len(self.users)} test user(s) and {len(self.posts)} test post(s)")
+
+
+def expect_status(api, status, action, token=None, **payload):
+    try:
+        call(api, action, token=token, **payload)
+    except RuntimeError as e:
+        assert f"HTTP {status}" in str(e), e
+        return
+    raise SystemExit(f"{action} should have returned HTTP {status}")
+
+
+def test_auth(api, rid):
+    print("\n=== accounts (Amazon Cognito) ===")
+    # Guests can still read everything...
+    assert call(api, "feed")["items"] is not None and call(api, "get", id=rid)["item"]
+    # ...but writes need a verified login.
+    expect_status(api, 401, "share", recipe_id=rid, state="Bihar")
+    expect_status(api, 401, "comment", post_id="0" * 32, text="hi")
+    expect_status(api, 401, "react", post_id="0" * 32)
+    expect_status(api, 401, "me")
+    print("  guest reads OK; guest writes refused (401)")
+
+    with TestUsers() as tu:
+        name, token = tu.create()
+        h, p, sig = token.split(".")
+        claims = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+        claims["cognito:username"] = "someone_else"
+        forged_p = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+        expect_status(api, 401, "me", token=f"{h}.{forged_p}.{sig}")
+        expect_status(api, 401, "me", token=f"{h}.{p}.{sig[:-4]}AAAA")
+        expect_status(api, 401, "me", token="not.a.jwt")
+        print("  forged / tampered / malformed tokens refused (401)")
+
+        me = call(api, "me", token=token)
+        assert me["username"] == name, me
+        print(f"  me OK: {me['username']} <{me['email']}>")
+
+        # The server takes the author from the token, never from the body.
+        post = call(api, "share", token=token, recipe_id=rid, name="Impostor", author="impostor",
+                    state="Bihar", city="Patna", note="Automated test post")["post"]
+        tu.posts.append(post["id"])
+        assert post["author"] == name and post["name"] == name, post
+        pid = post["id"]
+        c = call(api, "comment", token=token, post_id=pid, name="Impostor", text="Made it, loved it!")["comment"]
+        assert c["author"] == name, c
+        n1 = call(api, "react", token=token, post_id=pid)["tried_count"]
+        n2 = call(api, "react", token=token, post_id=pid)
+        assert n1 == 1 and n2["tried_count"] == 1 and n2.get("already"), (n1, n2)
+        got = call(api, "post", id=pid)
+        assert got["post"]["comment_count"] == 1 and len(got["comments"]) == 1
+        feed = call(api, "feed", state="Bihar")["items"]
+        assert any(p["id"] == pid for p in feed), "post missing from state feed"
+        print(f"  share/comment/like as @{name} OK (one like per user; author from token)")
 
 
 SCRIPTS = {"bn": r"[\u0980-\u09FF]", "ta": r"[\u0B80-\u0BFF]", "mr": r"[\u0900-\u097F]", "pa": r"[\u0A00-\u0A7F]"}
@@ -287,6 +394,7 @@ def main():
     ap.add_argument("--features", metavar="RECIPE_ID", help="only run v2 feature tests against an existing recipe id")
     ap.add_argument("--listen", metavar="RECIPE_ID", help="only run the listen (audio-to-audio) tests against an existing recipe id")
     ap.add_argument("--media", metavar="RECIPE_ID", help="only run the cover photo / video tests against an existing recipe id")
+    ap.add_argument("--auth", metavar="RECIPE_ID", nargs="?", const="latest", help="only run the account tests")
     ap.add_argument("--skip-features", action="store_true")
     args = ap.parse_args()
     if not args.api:
@@ -311,6 +419,11 @@ def main():
     if args.media:
         print("\n=== media ===")
         test_media(args.api, args.media)
+        print("\nALL TESTS PASSED")
+        return
+    if args.auth:
+        rid = args.auth if args.auth != "latest" else call(args.api, "list")["items"][0]["id"]
+        test_auth(args.api, rid)
         print("\nALL TESTS PASSED")
         return
     if args.features:
