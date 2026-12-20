@@ -20,6 +20,7 @@ const Verify = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Verif
 const Forgot = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Forgot })))
 const Profile = lazy(() => import('./pages/Profile'))
 const EditProfile = lazy(() => import('./pages/EditProfile'))
+const FollowList = lazy(() => import('./pages/FollowList'))
 
 function Loading() {
   return (
@@ -77,6 +78,8 @@ export default function App() {
           <Route path="/verify" element={<Verify />} />
           <Route path="/forgot" element={<Forgot />} />
           <Route path="/u/:username" element={<Profile />} />
+          <Route path="/u/:username/followers" element={<FollowList kind="followers" />} />
+          <Route path="/u/:username/following" element={<FollowList kind="following" />} />
           <Route path="/settings/profile" element={<EditProfile />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

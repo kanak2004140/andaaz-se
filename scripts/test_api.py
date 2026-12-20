@@ -85,12 +85,17 @@ def call(api, action, token=None, **payload):
     req = urllib.request.Request(
         api, data=json.dumps({"action": action, **payload}).encode(), headers=headers, method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=70) as r:
-            return json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        body = e.read().decode(errors="replace")
-        raise RuntimeError(f"{action} -> HTTP {e.code}: {body}") from None
+    for attempt in range(4):  # retry flaky connections, never HTTP errors
+        try:
+            with urllib.request.urlopen(req, timeout=70) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            body = e.read().decode(errors="replace")
+            raise RuntimeError(f"{action} -> HTTP {e.code}: {body}") from None
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt == 3:
+                raise
+            time.sleep(3)
 
 
 def put_s3(url, path, content_type):
@@ -285,6 +290,38 @@ def test_auth(api, rid):
         assert any(p["id"] == pid for p in feed), "post missing from state feed"
         print(f"  share/comment/like as @{name} OK (one like per user; author from token)")
         test_profiles(api, tu, name, token, pid)
+        test_follow(api, tu, rid, name, token, pid)
+
+
+def test_follow(api, tu, rid, a, ta, a_pid):
+    print("\n=== follow ===")
+    b, tb = tu.create()
+    expect_status(api, 401, "follow", username=a)
+    expect_status(api, 401, "feed", following=True)
+    expect_status(api, 400, "follow", token=ta, username=a)  # yourself
+    expect_status(api, 404, "follow", token=ta, username="nobody_" + secrets.token_hex(4))
+    assert call(api, "feed", token=tb, following=True)["items"] == []
+    assert call(api, "follow", token=tb, username=a)["following"]
+    assert call(api, "follow", token=tb, username=a).get("already")  # idempotent
+    pa = call(api, "profile", token=tb, username=a)
+    assert pa["profile"]["follower_count"] == 1 and pa["viewer"]["is_following"], pa["profile"]
+    assert call(api, "profile", username=b)["profile"]["following_count"] == 1
+    assert call(api, "profile", token=ta, username=b)["viewer"]["follows_you"]
+    fl = call(api, "follows", username=a, kind="followers")["users"]
+    assert [u["username"] for u in fl] == [b], fl
+    fg = call(api, "follows", token=ta, username=b, kind="following")["users"]
+    assert [u["username"] for u in fg] == [a] and not fg[0]["is_following"], fg
+    feed = call(api, "feed", token=tb, following=True)["items"]
+    assert [p["id"] for p in feed] == [a_pid], feed
+    print("  follow / followers / following / Following feed OK")
+    assert not call(api, "unfollow", token=tb, username=a)["following"]
+    pa = call(api, "profile", token=tb, username=a)
+    assert pa["profile"]["follower_count"] == 0 and not pa["viewer"]["is_following"]
+    assert call(api, "profile", username=b)["profile"]["following_count"] == 0
+    assert call(api, "feed", token=tb, following=True)["items"] == []
+    call(api, "unfollow", token=tb, username=a)  # unfollowing twice is a no-op
+    assert call(api, "profile", username=a)["profile"]["follower_count"] == 0
+    print("  unfollow OK (counts back to 0)")
 
 
 # A 1x1 white JPEG for the avatar upload test.
@@ -315,8 +352,15 @@ def test_profiles(api, tu, name, token, pid):
     put_bytes(up["url"], TINY_JPEG, up["contentType"])
     p = call(api, "avatar_set", token=token)["profile"]
     assert p["avatar_url"] and "avatar/" in p["avatar_url"], p
-    with urllib.request.urlopen(p["avatar_url"], timeout=30) as r:
-        assert r.read() == TINY_JPEG
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(p["avatar_url"], timeout=30) as r:
+                assert r.read() == TINY_JPEG
+            break
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt == 3:
+                raise
+            time.sleep(3)
     mine = [x for x in call(api, "feed", state="Bihar")["items"] if x["id"] == pid]
     assert mine and mine[0].get("author_avatar_url"), mine
     p = call(api, "avatar_remove", token=token)["profile"]
@@ -370,9 +414,16 @@ def expect_400(api, action, **payload):
 
 
 def put_bytes(url, data, content_type):
-    req = urllib.request.Request(url, data=data, headers={"Content-Type": content_type}, method="PUT")
-    with urllib.request.urlopen(req, timeout=120) as r:
-        assert r.status in (200, 204), r.status
+    for attempt in range(4):
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": content_type}, method="PUT")
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                assert r.status in (200, 204), r.status
+                return
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt == 3:
+                raise
+            time.sleep(3)
 
 
 def test_media(api, rid):

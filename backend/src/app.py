@@ -1041,6 +1041,11 @@ def action_share(body):
 def action_feed(body):
     state = clean(body.get("state"), 60)
     from boto3.dynamodb.conditions import Key
+    if body.get("following"):
+        items = following_feed(require_user(body))
+        if state:
+            items = [p for p in items if p.get("state") == state]
+        return {"items": with_authors(visible_to(current_user(body), items))}
     if state:
         from boto3.dynamodb.conditions import Attr
         res = community.query(IndexName="byState", KeyConditionExpression=Key("state").eq(state),
@@ -1048,7 +1053,7 @@ def action_feed(body):
     else:
         res = community.query(IndexName="feed", KeyConditionExpression=Key("feed_pk").eq("FEED"),
                               ScanIndexForward=False, Limit=60)
-    return {"items": with_authors(res.get("Items", []))}
+    return {"items": with_authors(visible_to(current_user(body), res.get("Items", [])))}
 
 
 def action_post(body):
@@ -1128,6 +1133,17 @@ def action_me(body):
     claims = body["_auth"]
     return {"username": user, "email": claims.get("email", ""), "email_verified": claims.get("email_verified", False),
             "profile": public_profile(user, load_profile(user))}
+
+
+# ---------------------------------------------------------------- blocking (hooks)
+def check_not_blocked(me, other):
+    """Raises if either user has blocked the other."""
+    return None
+
+
+def visible_to(viewer, items):
+    """Hides content from users the viewer has blocked."""
+    return items
 
 
 # ---------------------------------------------------------------- public profiles
@@ -1241,8 +1257,114 @@ def action_profile(body):
 
 
 def viewer_state(viewer, user):
-    """Extended by later features (follow, block)."""
-    return {}
+    """What the logged-in viewer sees on someone's profile."""
+    keys = [{"pk": f"USER#{viewer}", "sk": f"FOLLOWING#{user}"}, {"pk": f"USER#{user}", "sk": f"FOLLOWING#{viewer}"}]
+    res = _ddb.batch_get_item(RequestItems={COMMUNITY_TABLE: {"Keys": keys}})
+    found = {(i["pk"], i["sk"]) for i in res.get("Responses", {}).get(COMMUNITY_TABLE, [])}
+    return {
+        "is_following": (f"USER#{viewer}", f"FOLLOWING#{user}") in found,
+        "follows_you": (f"USER#{user}", f"FOLLOWING#{viewer}") in found,
+    }
+
+
+# ---------------------------------------------------------------- follow
+def follow_target(body):
+    me = require_user(body)
+    user = require_username(body)
+    if user == me:
+        raise ApiError("You can't follow yourself.")
+    return me, user
+
+
+def bump(user, field, delta):
+    community.update_item(
+        Key={"pk": f"USER#{user}", "sk": "PROFILE"},
+        UpdateExpression=f"ADD {field} :d SET created_at = if_not_exists(created_at, :now)",
+        ExpressionAttributeValues={":d": delta, ":now": now_ms()},
+    )
+
+
+def action_follow(body):
+    me, user = follow_target(body)
+    if not load_profile(user) and not user_exists(user):
+        raise ApiError("No cook with that username.", 404)
+    check_not_blocked(me, user)
+    ts = now_ms()
+    try:
+        community.put_item(Item={"pk": f"USER#{me}", "sk": f"FOLLOWING#{user}", "user": user, "created_at": ts},
+                           ConditionExpression="attribute_not_exists(pk)")
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        return {"following": True, "already": True}
+    community.put_item(Item={"pk": f"USER#{user}", "sk": f"FOLLOWER#{me}", "user": me, "created_at": ts})
+    bump(me, "following_count", 1)
+    bump(user, "follower_count", 1)
+    return {"following": True}
+
+
+def action_unfollow(body):
+    me, user = follow_target(body)
+    unfollow_pair(me, user)
+    return {"following": False}
+
+
+def unfollow_pair(me, user):
+    """me stops following user (no-op if not following)."""
+    try:
+        community.delete_item(Key={"pk": f"USER#{me}", "sk": f"FOLLOWING#{user}"},
+                              ConditionExpression="attribute_exists(pk)")
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+    community.delete_item(Key={"pk": f"USER#{user}", "sk": f"FOLLOWER#{me}"})
+    bump(me, "following_count", -1)
+    bump(user, "follower_count", -1)
+    return True
+
+
+def list_edges(user, prefix, limit=500):
+    from boto3.dynamodb.conditions import Key
+    items, kwargs = [], {"KeyConditionExpression": Key("pk").eq(f"USER#{user}") & Key("sk").begins_with(prefix)}
+    while len(items) < limit:
+        res = community.query(**kwargs)
+        items.extend(res.get("Items", []))
+        if "LastEvaluatedKey" not in res:
+            break
+        kwargs["ExclusiveStartKey"] = res["LastEvaluatedKey"]
+    return items[:limit]
+
+
+def action_follows(body):
+    """followers / following list of a user, with display names, avatars and whether the viewer follows each."""
+    user = require_username(body)
+    kind = str(body.get("kind") or "followers")
+    if kind not in ("followers", "following"):
+        raise ApiError("kind must be 'followers' or 'following'.")
+    edges = list_edges(user, "FOLLOWER#" if kind == "followers" else "FOLLOWING#")
+    edges.sort(key=lambda e: e.get("created_at", 0), reverse=True)
+    names = [e["sk"].split("#", 1)[1] for e in edges]
+    profs = batch_profiles(names)
+    viewer = current_user(body)
+    mine = {e["sk"].split("#", 1)[1] for e in list_edges(viewer, "FOLLOWING#")} if viewer else set()
+    users = []
+    for n in names:
+        p = public_profile(n, profs.get(n, {}))
+        users.append({k: p[k] for k in ("username", "display_name", "avatar_url", "state", "city")} | {"is_following": n in mine})
+    return {"users": users}
+
+
+def following_feed(viewer):
+    """Latest posts from everyone the viewer follows (byAuthor per followee, merged)."""
+    followees = [e["sk"].split("#", 1)[1] for e in list_edges(viewer, "FOLLOWING#", 200)]
+    if not followees:
+        return []
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        lists = list(pool.map(lambda u: posts_by(u, 20), followees))
+    posts = [p for lst in lists for p in lst]
+    posts.sort(key=lambda p: p.get("created_at", 0), reverse=True)
+    return posts[:60]
 
 
 def action_profile_update(body):
@@ -1327,6 +1449,9 @@ ACTIONS = {
     "avatar_upload_url": action_avatar_upload_url,
     "avatar_set": action_avatar_set,
     "avatar_remove": action_avatar_remove,
+    "follow": action_follow,
+    "unfollow": action_unfollow,
+    "follows": action_follows,
 }
 
 

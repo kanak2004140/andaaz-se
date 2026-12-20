@@ -121,6 +121,8 @@ export function PostCard({ p, i = 0 }) {
 
 export default function Community() {
   const [state, setState] = useState('')
+  const [following, setFollowing] = useState(false)
+  const { user } = useAuth()
   const [items, setItems] = useState(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
@@ -130,11 +132,11 @@ export default function Community() {
     setItems(null)
     setError('')
     api
-      .feed(state)
+      .feed(state, following && Boolean(user))
       .then((r) => setItems(r.items))
       .catch((e) => setError(e.message))
   }
-  useEffect(load, [state])
+  useEffect(load, [state, following, user])
 
   return (
     <Page title="Community Kitchen" className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-8">
@@ -148,7 +150,25 @@ export default function Community() {
         </button>
       </div>
 
-      <div className="mt-6 flex items-center gap-3">
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <div className="flex rounded-full bg-white/80 border border-cream-300 p-1" role="tablist" aria-label="Feed">
+          {[
+            [false, 'Everyone'],
+            [true, 'Following'],
+          ].map(([val, label]) => (
+            <button
+              key={label}
+              role="tab"
+              aria-selected={following === val}
+              onClick={() => (val && !requireLogin() ? null : setFollowing(val))}
+              className={`rounded-full px-4 py-1.5 text-sm font-semibold transition cursor-pointer ${
+                following === val ? 'bg-saffron-500 text-white' : 'text-ink-700 hover:text-saffron-700'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <MapPin className="size-5 text-saffron-600 shrink-0" />
         <select className="input max-w-xs py-2.5" value={state} onChange={(e) => setState(e.target.value)} aria-label="Filter by state">
           <option value="">All of India</option>
@@ -182,8 +202,10 @@ export default function Community() {
         {items?.length === 0 && (
           <div className="card p-10 text-center">
             <Users className="size-10 mx-auto text-saffron-500" />
-            <p className="mt-3 font-serif text-xl">{state ? `No recipes from ${state} yet.` : 'No posts yet.'}</p>
-            <p className="text-ink-500">Be the first to share one!</p>
+            <p className="mt-3 font-serif text-xl">
+              {following ? 'Nothing from cooks you follow yet.' : state ? `No recipes from ${state} yet.` : 'No posts yet.'}
+            </p>
+            <p className="text-ink-500">{following ? 'Follow home cooks from their profile to see their recipes here.' : 'Be the first to share one!'}</p>
           </div>
         )}
         <div className="grid gap-4 md:grid-cols-2">
