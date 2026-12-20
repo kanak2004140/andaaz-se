@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X, ChevronLeft, ChevronRight, Volume2, Square, Loader2, ListChecks, Repeat, PartyPopper } from 'lucide-react'
 import { Rangoli } from '../components/Patterns'
 import { dishBySlug } from '../lib/dishes'
 import { api } from '../api'
+import ListenPanel from '../components/ListenPanel'
 
 export default function CookMode({ kind }) {
   const { id, slug } = useParams()
@@ -20,6 +21,8 @@ export default function CookMode({ kind }) {
   const [loadingVoice, setLoadingVoice] = useState(false)
   const [auto, setAuto] = useState(false)
   const [showIng, setShowIng] = useState(false)
+  const [showListen, setShowListen] = useState(false)
+  const listenTarget = useMemo(() => (kind === 'dish' ? { slug } : { id }), [kind, slug, id])
   const audio = useRef(null)
 
   useEffect(() => {
@@ -58,6 +61,7 @@ export default function CookMode({ kind }) {
     async (i = step) => {
       if (!steps[i]) return
       stop()
+      setShowListen(false) // one voice at a time: closing the Suno panel stops it
       setLoadingVoice(true)
       try {
         const { audio: b64, contentType } = await api.speak(`Step ${i + 1}. ${steps[i]}`, voice)
@@ -115,6 +119,14 @@ export default function CookMode({ kind }) {
           <h1 className="font-display text-xl sm:text-2xl truncate">{title}</h1>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => (stop(), setShowListen((v) => !v))}
+            className={`btn px-4 py-2.5 text-lg font-bold rounded-full ${showListen ? 'bg-cream-50 text-ink-900' : 'bg-saffron-500 hover:bg-saffron-600 text-white'}`}
+            aria-pressed={showListen}
+            aria-label="Suno: poori recipe sunein"
+          >
+            <Volume2 className="size-6" /> Suno
+          </button>
           <button onClick={() => setShowIng((v) => !v)} className={`btn px-3 py-2 text-sm ${showIng ? 'bg-saffron-500 text-white' : 'bg-white/10 hover:bg-white/15'}`}>
             <ListChecks className="size-4" /> <span className="hidden sm:inline">Ingredients</span>
           </button>
@@ -135,6 +147,23 @@ export default function CookMode({ kind }) {
           />
         ))}
       </div>
+
+      {/* Suno: whole recipe read aloud */}
+      <AnimatePresence>
+        {showListen && recipe && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="relative overflow-hidden"
+          >
+            <div className="mx-4 sm:mx-8 mt-3 rounded-3xl bg-white/[0.06] border border-white/10 p-4 sm:p-5">
+              <p className="text-sm font-semibold text-cream-200 mb-3">Poori recipe suniye · Listen to the whole recipe</p>
+              <ListenPanel target={listenTarget} dark onPlay={stop} />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* body */}
       <div className="relative flex-1 grid place-items-center px-5 sm:px-12 overflow-hidden">

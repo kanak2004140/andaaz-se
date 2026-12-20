@@ -38,6 +38,7 @@ export const api = {
   dishInfo: (slug, name, state) => cached(`dish:${slug}`, () => call('dish_info', { slug, name, state })),
   speak: (text, lang) => cached(`speak:${lang}:${text}`, () => call('speak', { text, lang })),
   translate: (ref, target) => cached(`tr:${ref.id || ref.slug}:${target}`, () => call('translate', { ...ref, target })),
+  listen: (ref, lang) => cached(`listen:${ref.id || ref.slug}:${lang}`, () => call('listen', { ...ref, lang })),
   share: (payload) => call('share', payload),
   feed: (state) => call('feed', state ? { state } : {}),
   post: (id) => call('post', { id }),

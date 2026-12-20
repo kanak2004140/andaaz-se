@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { ChefHat, Clock, Copy, Printer, Quote, Volume2, Link2, Check, ChevronDown, Users, Share2, AlertCircle, Loader2, PartyPopper, ArrowLeft } from 'lucide-react'
 import Page from '../components/Page'
 import { Rangoli } from '../components/Patterns'
 import ShareDialog from '../components/ShareDialog'
+import ListenPanel from '../components/ListenPanel'
 import { RecipeBody, ServingsScaler, ShoppingList, TranslateBar, WhatsAppIcon, copyText, recipeText } from '../components/RecipeParts'
 import { useRecipeView } from '../lib/useRecipeView'
 import { api } from '../api'
@@ -28,6 +29,8 @@ export default function Recipe() {
   }, [id, item])
 
   const view = useRecipeView({ id }, item?.recipe)
+  const listenTarget = useMemo(() => ({ id }), [id])
+  const original = useRef(null)
   const r = view.shown
   const link = `${window.location.origin}/recipe/${id}`
 
@@ -105,12 +108,17 @@ export default function Recipe() {
             </blockquote>
           )}
 
+          <section className="relative mt-6 no-print rounded-2xl bg-white/80 border border-cream-300 p-4 sm:p-5 max-w-2xl shadow-soft" aria-label="Recipe suniye">
+            <p className="text-sm font-semibold text-ink-700 mb-3">Poori recipe suniye · Listen to the whole recipe</p>
+            <ListenPanel target={listenTarget} onPlay={() => original.current?.pause()} />
+          </section>
+
           {item.audio_url && (
-            <div className="relative mt-6 no-print rounded-2xl bg-white/80 border border-cream-300 p-3 sm:p-4 max-w-2xl shadow-soft">
+            <div className="relative mt-4 no-print rounded-2xl bg-white/80 border border-cream-300 p-3 sm:p-4 max-w-2xl shadow-soft">
               <p className="flex items-center gap-2 text-sm font-semibold text-ink-700">
-                <Volume2 className="size-4 text-saffron-600" /> {item.cook ? `${item.cook}'s` : 'The'} original voice
+                <Volume2 className="size-4 text-saffron-600" /> Original awaaz · {item.cook ? `${item.cook}'s` : 'the'} own voice
               </p>
-              <audio controls preload="none" src={item.audio_url} className="mt-2 w-full h-10" />
+              <audio ref={original} controls preload="none" src={item.audio_url} className="mt-2 w-full h-10" />
             </div>
           )}
 

@@ -9,6 +9,8 @@ POST JSON {"action": ...}
   dish_info  {slug, name, state}              -> {dish}            (Bedrock, cached in DynamoDB)
   speak      {text, lang: hi|en}              -> {audio (base64 mp3)}  (Amazon Polly, Kajal)
   translate  {id | slug, target}              -> {recipe}          (Amazon Translate, cached)
+  listen     {id | slug, lang}                -> hi/en: {mode: audio, url} (Translate -> Polly Kajal, MP3 cached in S3)
+                                                 bn/ta/mr/pa: {mode: text, lines} (spoken by the browser)
   share      {recipe_id, name, state, city?, note?} -> {post}
   feed       {state?}                         -> {items}
   post       {id}                             -> {post, comments}
@@ -673,25 +675,29 @@ def translate_recipe(recipe, target):
     return out
 
 
-def action_translate(body):
-    target = str(body.get("target") or "")
-    if target not in LANGS:
-        raise ApiError(f"Choose one of: {', '.join(LANGS.values())}.")
+def load_recipe_ref(body):
+    """A family recipe ({id}) or an Explore dish ({slug}) -> (item, table, key, cache id)."""
     if body.get("slug"):
-        key = {"pk": f"DISH#{slugify(body['slug'])}", "sk": "META"}
+        slug = slugify(body["slug"])
+        key = {"pk": f"DISH#{slug}", "sk": "META"}
         item = community.get_item(Key=key).get("Item")
-        tbl, tkey = community, key
+        tbl, tkey, cache_id = community, key, f"dish-{slug}"
     else:
         rid = require_id(body)
         item = table.get_item(Key={"id": rid}).get("Item")
-        tbl, tkey = table, {"id": rid}
+        tbl, tkey, cache_id = table, {"id": rid}, rid
     if not item or not item.get("recipe"):
         raise ApiError("Recipe not found.", 404)
+    return item, tbl, tkey, cache_id
+
+
+def translated_recipe(item, tbl, tkey, target):
+    """The recipe in `target`, translated once and cached on the item."""
     if target == "en":
-        return {"recipe": item["recipe"], "language": "en"}
+        return item["recipe"]
     cached = (item.get("translations") or {}).get(target)
     if cached:
-        return {"recipe": cached, "language": target}
+        return cached
     try:
         recipe = translate_recipe(item["recipe"], target)
     except (ClientError, FallbackError, ApiError):
@@ -706,7 +712,145 @@ def action_translate(body):
                             ExpressionAttributeValues={":m": {target: to_dynamo(recipe)}})
     except ClientError:
         log.warning("could not cache translation", exc_info=True)
-    return {"recipe": recipe, "language": target}
+    return recipe
+
+
+def action_translate(body):
+    target = str(body.get("target") or "")
+    if target not in LANGS:
+        raise ApiError(f"Choose one of: {', '.join(LANGS.values())}.")
+    item, tbl, tkey, _ = load_recipe_ref(body)
+    return {"recipe": translated_recipe(item, tbl, tkey, target), "language": target}
+
+
+# ---------------------------------------------------------------- listen (audio-to-audio)
+# Polly has Indian voices only for Hindi and English (Kajal speaks both). The other
+# languages come back as translated lines that the browser speaks with speechSynthesis.
+POLLY_LANGS = {"hi": "hi-IN", "en": "en-IN"}
+SPEECH_LANGS = {"hi": "hi-IN", "en": "en-IN", "bn": "bn-IN", "ta": "ta-IN", "mr": "mr-IN", "pa": "pa-IN"}
+# (intro, ingredients heading, method heading, step label, closing), written natively per language
+LISTEN_WORDS = {
+    "hi": ("आज की रेसिपी है: {t}", "सामग्री", "बनाने का तरीका", "स्टेप {n}", "रेसिपी पूरी हुई"),
+    "en": ("Today's recipe is {t}", "Ingredients", "How to make it", "Step {n}", "That's the whole recipe"),
+    "bn": ("আজকের রেসিপি: {t}", "উপকরণ", "প্রণালী", "ধাপ {n}", "রেসিপি শেষ"),
+    "ta": ("இன்றைய சமையல்: {t}", "தேவையான பொருட்கள்", "செய்முறை", "படி {n}", "செய்முறை முடிந்தது"),
+    "mr": ("आजची रेसिपी आहे: {t}", "साहित्य", "कृती", "पायरी {n}", "रेसिपी पूर्ण झाली"),
+    "pa": ("ਅੱਜ ਦੀ ਰੈਸਿਪੀ ਹੈ: {t}", "ਸਮੱਗਰੀ", "ਵਿਧੀ", "ਕਦਮ {n}", "ਰੈਸਿਪੀ ਪੂਰੀ ਹੋਈ"),
+}
+POLLY_CHUNK = 1400  # neural SynthesizeSpeech caps at 3000 billed characters per call
+
+
+def _sentence(text, lang):
+    text = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not text:
+        return ""
+    return text if re.search(r"[.!?।:]$", text) else text + ("।" if lang in ("hi", "bn", "pa") else ".")
+
+
+SCRIPT_OFFSET = {"bn": 0x80, "pa": 0x100}  # Unicode lays Indic scripts out in parallel 128-char blocks
+SCRIPT_FIX = {"bn": {"\u0935": "\u09AC", "\u0933": "\u09B2"}, "pa": {"\u0933": "\u0A33"}}  # va->ba, lla->la
+
+
+def transliterate(text, lang):
+    """Devanagari -> Bengali/Gurmukhi; '' if any letter has no counterpart in the target script."""
+    import unicodedata
+    out = []
+    for ch in text or "":
+        if "\u0900" <= ch <= "\u097F" and ch not in "\u0964\u0965":  # dandas are shared
+            ch = SCRIPT_FIX[lang].get(ch) or chr(ord(ch) + SCRIPT_OFFSET[lang])
+            if unicodedata.name(ch, None) is None:
+                return ""
+        out.append(ch)
+    return "".join(out)
+
+
+def listen_script(recipe, lang, item):
+    """Title, ingredients with quantities, then numbered steps: one spoken line each."""
+    intro, ing_head, method_head, step_label, closing = LISTEN_WORDS[lang]
+    orig = item.get("recipe") or {}
+    hindi_title = orig.get("title_hindi") or ""
+    # A dish name is a proper noun: Translate turns "Gajar ka halwa" into Bengali "market or light".
+    # Say it as written instead: Devanagari for hi/mr, letter-for-letter script conversion for bn/pa.
+    title = hindi_title if lang in ("hi", "mr") else transliterate(hindi_title, lang) if lang in ("bn", "pa") else ""
+    title = title or recipe.get("title") or item.get("title") or item.get("name") or ""
+    lines = [_sentence(intro.format(t=title), lang)]
+    ings = [i for i in recipe.get("ingredients") or [] if isinstance(i, dict) and i.get("name")]
+    if ings:
+        lines.append(_sentence(ing_head, lang))
+        lines += [_sentence(f"{i.get('quantity') or ''} {i['name']}", lang) for i in ings]
+    steps = [s for s in recipe.get("steps") or [] if str(s).strip()]
+    if steps:
+        lines.append(_sentence(method_head, lang))
+        lines += [_sentence(f"{step_label.format(n=n)}. {s}", lang) for n, s in enumerate(steps, 1)]
+    lines.append(_sentence(closing, lang))
+    return [ln for ln in lines if ln]
+
+
+def polly_chunks(lines):
+    chunks, cur = [], ""
+    for ln in lines:
+        while len(ln) > POLLY_CHUNK:  # a very long step: split at the last space
+            cut = ln.rfind(" ", 0, POLLY_CHUNK)
+            cut = cut if cut > 0 else POLLY_CHUNK
+            if cur:
+                chunks.append(cur)
+                cur = ""
+            chunks.append(ln[:cut])
+            ln = ln[cut:].strip()
+        if cur and len(cur) + 1 + len(ln) > POLLY_CHUNK:
+            chunks.append(cur)
+            cur = ln
+        else:
+            cur = f"{cur}\n{ln}" if cur else ln
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def polly_mp3(lines, lang):
+    def synth(text):
+        return polly.synthesize_speech(
+            Text=text, VoiceId="Kajal", Engine="neural", OutputFormat="mp3", LanguageCode=POLLY_LANGS[lang],
+        )["AudioStream"].read()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return b"".join(pool.map(synth, polly_chunks(lines)))  # MP3 frames concatenate cleanly
+
+
+def s3_has(key):
+    try:
+        s3.head_object(Bucket=BUCKET, Key=key)
+        return True
+    except ClientError as e:
+        if e.response["Error"]["Code"] in ("404", "403", "NoSuchKey", "NotFound"):
+            return False
+        raise
+
+
+def listen_url(key):
+    return s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=3600)
+
+
+def action_listen(body):
+    lang = str(body.get("lang") or "")
+    if lang not in LANGS:
+        raise ApiError(f"Choose one of: {', '.join(LANGS.values())}.")
+    item, tbl, tkey, cache_id = load_recipe_ref(body)
+    out = {"lang": lang, "speech_lang": SPEECH_LANGS[lang]}
+    key = f"listen/{cache_id}/{lang}.mp3"
+    if lang in POLLY_LANGS and s3_has(key):
+        return {**out, "mode": "audio", "url": listen_url(key), "voice": "Kajal", "cached": True}
+    lines = listen_script(translated_recipe(item, tbl, tkey, lang), lang, item)
+    if lang not in POLLY_LANGS:
+        return {**out, "mode": "text", "lines": lines, "text": "\n".join(lines)}
+    try:
+        audio = polly_mp3(lines, lang)
+        s3.put_object(Bucket=BUCKET, Key=key, Body=audio, ContentType="audio/mpeg", CacheControl="max-age=86400")
+    except ClientError:
+        log.exception("listen synth failed")
+        raise ApiError("Couldn't make the recipe audio right now. Please try again.", 502)
+    return {**out, "mode": "audio", "url": listen_url(key), "voice": "Kajal", "cached": False,
+            "lines": lines, "text": "\n".join(lines)}
 
 
 # ---------------------------------------------------------------- Community Kitchen
@@ -822,6 +966,7 @@ ACTIONS = {
     "dish_info": action_dish_info,
     "speak": action_speak,
     "translate": action_translate,
+    "listen": action_listen,
     "share": action_share,
     "feed": action_feed,
     "post": action_post,

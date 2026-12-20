@@ -10,6 +10,7 @@ Usage:
   python scripts/test_api.py --recipe sarson-ka-saag
   python scripts/test_api.py --all                # seed every recipe in recipes_voice.py
   python scripts/test_api.py --api https://...    # override API URL (default: frontend/.env)
+  python scripts/test_api.py --listen RECIPE_ID   # only the listen (audio-to-audio) tests
 """
 import argparse
 import json
@@ -162,6 +163,8 @@ def test_features(api, rid):
     t = call(api, "translate", slug="litti-chokha", target="bn")["recipe"]
     print(f"  translate dish -> bn OK: {t['title']}")
 
+    test_listen(api, rid)
+
     post = call(api, "share", recipe_id=rid, name="Test Cook", state="Bihar", city="Patna", note="Automated test post")["post"]
     pid = post["id"]
     c = call(api, "comment", post_id=pid, name="Tester", text="Made it, loved it!")["comment"]
@@ -174,12 +177,42 @@ def test_features(api, rid):
     return pid
 
 
+SCRIPTS = {"bn": r"[\u0980-\u09FF]", "ta": r"[\u0B80-\u0BFF]", "mr": r"[\u0900-\u097F]", "pa": r"[\u0A00-\u0A7F]"}
+
+
+def test_listen(api, rid):
+    """listen: Polly MP3 (cached in S3) for hi/en, translated spoken lines for bn/ta/mr/pa."""
+    import re
+    for lang in ("hi", "en"):
+        t0 = time.time()
+        a = call(api, "listen", id=rid, lang=lang)
+        assert a["mode"] == "audio" and a["url"].startswith("https://"), a
+        with urllib.request.urlopen(a["url"], timeout=60) as r:
+            mp3 = r.read()
+        assert len(mp3) > 5000 and (mp3[:3] == b"ID3" or mp3[0] == 0xFF), "listen URL is not an mp3"
+        print(f"  listen {lang} OK: {len(mp3) // 1024} KB mp3, cached={a['cached']}, {time.time() - t0:.1f}s")
+        b = call(api, "listen", id=rid, lang=lang)
+        assert b["cached"] is True, "second listen call should come from the S3 cache"
+    for lang, script in SCRIPTS.items():
+        a = call(api, "listen", id=rid, lang=lang)
+        assert a["mode"] == "text" and a["speech_lang"] == f"{lang}-IN" and len(a["lines"]) >= 4, a
+        assert re.search(script, a["text"]), f"listen {lang} text is not in the {lang} script"
+        print(f"  listen {lang} OK (browser speech): {a['lines'][0][:50]}")
+    try:
+        call(api, "listen", id=rid, lang="xx")
+        raise SystemExit("listen accepted an unknown language")
+    except RuntimeError as e:
+        assert "HTTP 400" in str(e), e
+    print("  listen bad language -> 400 OK")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", default=api_url_from_env())
     ap.add_argument("--recipe", default="gajar-ka-halwa")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--features", metavar="RECIPE_ID", help="only run v2 feature tests against an existing recipe id")
+    ap.add_argument("--listen", metavar="RECIPE_ID", help="only run the listen (audio-to-audio) tests against an existing recipe id")
     ap.add_argument("--skip-features", action="store_true")
     args = ap.parse_args()
     if not args.api:
@@ -196,6 +229,11 @@ def main():
             assert f"HTTP {expect}" in str(e), e
     print("error handling OK")
 
+    if args.listen:
+        print("\n=== listen ===")
+        test_listen(args.api, args.listen)
+        print("\nALL TESTS PASSED")
+        return
     if args.features:
         test_features(args.api, args.features)
         print("\nALL TESTS PASSED")

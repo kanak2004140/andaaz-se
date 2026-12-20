@@ -130,6 +130,7 @@ Resources:
               Resource:
                 - !Sub "${AudioBucket.Arn}/audio/*"
                 - !Sub "${AudioBucket.Arn}/transcripts/*"
+                - !Sub "${AudioBucket.Arn}/listen/*"   # cached Polly recipe audio
             - Sid: TranscribeJobs
               Effect: Allow
               Action: [transcribe:StartTranscriptionJob, transcribe:GetTranscriptionJob]
