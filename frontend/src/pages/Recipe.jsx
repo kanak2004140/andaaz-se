@@ -9,7 +9,7 @@ import { MediaEditor, RecipeVideo } from '../components/RecipeMedia'
 import { RecipeBody, ServingsScaler, ShoppingList, TranslateBar, WhatsAppIcon, copyText, recipeText } from '../components/RecipeParts'
 import { useRecipeView } from '../lib/useRecipeView'
 import { api } from '../api'
-import { useRequireLogin } from '../components/AuthProvider'
+import { useAuth, useRequireLogin } from '../components/AuthProvider'
 
 export default function Recipe() {
   const { id } = useParams()
@@ -20,6 +20,7 @@ export default function Recipe() {
   const [copied, setCopied] = useState('')
   const [shareOpen, setShareOpen] = useState(false)
   const requireLogin = useRequireLogin()
+  const { user } = useAuth()
   const [shared, setShared] = useState(null)
   const fresh = location.state?.fresh
 
@@ -97,6 +98,11 @@ export default function Recipe() {
                 <ChefHat className="size-4 text-saffron-600" /> {item.cook}
               </span>
             )}
+            {item.owner && (
+              <Link to={`/u/${item.owner}`} className="chip bg-white/80 text-ink-700 border border-cream-300 hover:border-saffron-500 hover:text-saffron-700">
+                Added by @{item.owner}
+              </Link>
+            )}
             {r.servings && (
               <span className="chip bg-white/80 text-ink-700 border border-cream-300">
                 <Users className="size-4 text-saffron-600" /> {r.servings}
@@ -147,7 +153,7 @@ export default function Recipe() {
               {shared ? 'Shared to community' : 'Share to Community'}
             </button>
           </div>
-          <details className="group relative mt-4 no-print max-w-2xl rounded-2xl bg-white/60 border border-cream-300">
+          <details className={`group relative mt-4 no-print max-w-2xl rounded-2xl bg-white/60 border border-cream-300 ${item.owner && item.owner !== user?.username ? 'hidden' : ''}`}>
             <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between text-sm font-semibold text-ink-700">
               <span className="flex items-center gap-2">
                 <ImagePlus className="size-4 text-saffron-600" /> {item.cover_url || item.video_url || item.youtube_id ? 'Photo & video' : 'Add a photo or video (optional)'}
@@ -155,7 +161,7 @@ export default function Recipe() {
               <ChevronDown className="size-4 transition group-open:rotate-180" />
             </summary>
             <div className="px-4 pb-4">
-              <MediaEditor item={item} onChange={(next) => setItem((cur) => ({ ...cur, ...next, cover_url: next.cover_url, video_url: next.video_url, youtube_id: next.youtube_id }))} />
+              {(!item.owner || item.owner === user?.username) && <MediaEditor item={item} onChange={(next) => setItem((cur) => ({ ...cur, ...next, cover_url: next.cover_url, video_url: next.video_url, youtube_id: next.youtube_id }))} />}
             </div>
           </details>
           {shared && (

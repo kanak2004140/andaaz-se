@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { MapPin, ChefHat, ArrowLeft, ArrowRight, Send, Loader2, AlertCircle, MessageCircle, Clock, LogIn } from 'lucide-react'
 import Page from '../components/Page'
 import { TriedButton } from './Community'
+import { Avatar } from '../components/UserMenu'
 import { api } from '../api'
 import { useAuth, useRequireLogin } from '../components/AuthProvider'
 
@@ -69,9 +70,17 @@ export default function Post() {
 
       <article className="card p-6 sm:p-8">
         <div className="flex items-center gap-3">
-          <span className="grid place-items-center size-12 rounded-full bg-saffron-200/70 font-display text-xl text-saffron-700">{post.name?.[0]?.toUpperCase()}</span>
+          <Avatar name={post.name} url={post.author_avatar_url} size="size-12" className="text-xl" />
           <div>
-            <p className="font-semibold">{post.name}</p>
+            <p className="font-semibold">
+              {post.author ? (
+                <Link to={`/u/${post.author}`} className="hover:text-saffron-700 hover:underline">
+                  {post.name} <span className="font-normal text-ink-500">@{post.author}</span>
+                </Link>
+              ) : (
+                post.name
+              )}
+            </p>
             <p className="text-sm text-ink-500 flex items-center gap-1">
               <MapPin className="size-3.5" /> {[post.city, post.state].filter(Boolean).join(', ')}
             </p>
@@ -108,10 +117,17 @@ export default function Post() {
         <ul className="mt-5 space-y-4">
           {comments.map((c) => (
             <li key={c.sk} className="flex gap-3">
-              <span className="grid place-items-center size-9 rounded-full bg-cream-200 font-semibold text-ink-700 shrink-0">{c.name?.[0]?.toUpperCase()}</span>
+              <Avatar name={c.name} url={c.author_avatar_url} size="size-9" className="text-base" />
               <div className="rounded-2xl rounded-tl-sm bg-cream-100 border border-cream-300/70 px-4 py-2.5">
                 <p className="text-sm font-semibold">
-                  {c.name} <span className="font-normal text-ink-300">· {new Date(Number(c.created_at)).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
+                  {c.author ? (
+                    <Link to={`/u/${c.author}`} className="hover:text-saffron-700 hover:underline">
+                      {c.name}
+                    </Link>
+                  ) : (
+                    c.name
+                  )}{' '}
+                  <span className="font-normal text-ink-300">· {new Date(Number(c.created_at)).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
                 </p>
                 <p className="text-ink-700">{c.text}</p>
               </div>

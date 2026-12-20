@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
-import { LogIn, LogOut, UserRound, Inbox, Settings } from 'lucide-react'
+import { LogIn, LogOut, UserRound, Inbox, Settings, Pencil } from 'lucide-react'
 import { useAuth } from './AuthProvider'
 
 export function Avatar({ name = '', url, size = 'size-9', className = '' }) {
@@ -14,7 +14,7 @@ export function Avatar({ name = '', url, size = 'size-9', className = '' }) {
 }
 
 export default function UserMenu() {
-  const { user, ready, signOut, enabled } = useAuth()
+  const { user, ready, signOut, enabled, profile } = useAuth()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const navigate = useNavigate()
@@ -56,7 +56,7 @@ export default function UserMenu() {
         aria-expanded={open}
         aria-label={`Account menu for ${user.username}`}
       >
-        <Avatar name={user.username} />
+        <Avatar name={profile?.display_name || user.username} url={profile?.avatar_url} />
       </button>
       <AnimatePresence>
         {open && (
@@ -69,11 +69,14 @@ export default function UserMenu() {
             className="absolute right-0 mt-2 w-56 origin-top-right card p-2 shadow-lift"
           >
             <div className="px-3 py-2 border-b border-cream-300/70 mb-1">
-              <p className="font-semibold text-ink-900 truncate">@{user.username}</p>
-              {user.email && <p className="text-xs text-ink-500 truncate">{user.email}</p>}
+              <p className="font-semibold text-ink-900 truncate">{profile?.display_name || user.username}</p>
+              <p className="text-xs text-ink-500 truncate">@{user.username}</p>
             </div>
             <Link role="menuitem" to={`/u/${user.username}`} className={item}>
               <UserRound className="size-4" /> Profile
+            </Link>
+            <Link role="menuitem" to="/settings/profile" className={item}>
+              <Pencil className="size-4" /> Edit profile
             </Link>
             <MenuExtras itemClass={item} />
             <button

@@ -62,6 +62,7 @@ table = _ddb.Table(TABLE)
 community = _ddb.Table(COMMUNITY_TABLE)
 polly = boto3.client("polly", region_name=REGION)
 translate_client = boto3.client("translate", region_name=REGION)
+cognito_idp = boto3.client("cognito-idp", region_name=REGION)
 
 ALLOWED_EXT = {
     "webm": "webm", "mp4": "mp4", "m4a": "m4a", "mp3": "mp3",
@@ -1041,12 +1042,13 @@ def action_feed(body):
     state = clean(body.get("state"), 60)
     from boto3.dynamodb.conditions import Key
     if state:
+        from boto3.dynamodb.conditions import Attr
         res = community.query(IndexName="byState", KeyConditionExpression=Key("state").eq(state),
-                              ScanIndexForward=False, Limit=60)
+                              FilterExpression=Attr("feed_pk").eq("FEED"), ScanIndexForward=False, Limit=60)
     else:
         res = community.query(IndexName="feed", KeyConditionExpression=Key("feed_pk").eq("FEED"),
                               ScanIndexForward=False, Limit=60)
-    return {"items": res.get("Items", [])}
+    return {"items": with_authors(res.get("Items", []))}
 
 
 def action_post(body):
@@ -1062,6 +1064,7 @@ def action_post(body):
     if not post:
         raise ApiError("This post was not found.", 404)
     comments.sort(key=lambda c: c.get("created_at", 0))
+    post, *comments = with_authors([post, *comments])
     return {"post": post, "comments": comments}
 
 
@@ -1123,7 +1126,181 @@ def action_react(body):
 def action_me(body):
     user = require_user(body)
     claims = body["_auth"]
-    return {"username": user, "email": claims.get("email", ""), "email_verified": claims.get("email_verified", False)}
+    return {"username": user, "email": claims.get("email", ""), "email_verified": claims.get("email_verified", False),
+            "profile": public_profile(user, load_profile(user))}
+
+
+# ---------------------------------------------------------------- public profiles
+PROFILE_FIELDS = {"display_name": 60, "bio": 300, "state": 60, "city": 60}
+AVATAR_MAX = 2 * 1024 * 1024
+
+
+def require_username(body, field="username"):
+    user = str(body.get(field) or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9_.@+-]{1,128}", user):
+        raise ApiError("A valid username is required.")
+    return user
+
+
+def load_profile(user):
+    return community.get_item(Key={"pk": f"USER#{user}", "sk": "PROFILE"}).get("Item") or {}
+
+
+def batch_profiles(users):
+    """{username: PROFILE item} for many users at once (BatchGetItem, 100 keys per call)."""
+    users, out = sorted({u for u in users if u}), {}
+    for i in range(0, len(users), 100):
+        keys = [{"pk": f"USER#{u}", "sk": "PROFILE"} for u in users[i:i + 100]]
+        req = {COMMUNITY_TABLE: {"Keys": keys}}
+        for _ in range(5):
+            res = _ddb.batch_get_item(RequestItems=req)
+            for it in res.get("Responses", {}).get(COMMUNITY_TABLE, []):
+                out[it["pk"][5:]] = it
+            req = res.get("UnprocessedKeys") or {}
+            if not req:
+                break
+    return out
+
+
+def avatar_url(prof):
+    return signed_get(prof["avatar_key"], 6 * 3600) if prof.get("avatar_key") else None
+
+
+def with_authors(items):
+    """Current display name + avatar of each item's author (posts and comments by logged-in users)."""
+    profs = batch_profiles(it.get("author") for it in items)
+    out = []
+    for it in items:
+        it = dict(it)
+        p = profs.get(it.get("author"))
+        if p:
+            it["name"] = p.get("display_name") or it.get("name")
+            url = avatar_url(p)
+            if url:
+                it["author_avatar_url"] = url
+        out.append(it)
+    return out
+
+
+def public_profile(user, prof):
+    return {
+        "username": user, "display_name": prof.get("display_name") or user,
+        "bio": prof.get("bio", ""), "state": prof.get("home_state", ""), "city": prof.get("city", ""),
+        "avatar_url": avatar_url(prof), "created_at": prof.get("created_at"),
+        "follower_count": max(0, int(prof.get("follower_count", 0))),
+        "following_count": max(0, int(prof.get("following_count", 0))),
+    }
+
+
+def user_exists(user):
+    try:
+        cognito_idp.admin_get_user(UserPoolId=auth.POOL_ID, Username=user)
+        return True
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "UserNotFoundException":
+            return False
+        log.warning("admin_get_user failed: %s", e)
+        return True  # don't hide a profile because of a transient error
+
+
+def posts_by(user, limit=100):
+    """A user's shared recipes, newest first. (Comments carry `author` too, so keep only post META items.)"""
+    from boto3.dynamodb.conditions import Attr, Key
+    posts, kwargs = [], {"IndexName": "byAuthor", "KeyConditionExpression": Key("author").eq(user),
+                         "FilterExpression": Attr("sk").eq("META"), "ScanIndexForward": False}
+    while len(posts) < limit:
+        res = community.query(**kwargs)
+        posts.extend(res.get("Items", []))
+        if "LastEvaluatedKey" not in res:
+            break
+        kwargs["ExclusiveStartKey"] = res["LastEvaluatedKey"]
+    return posts[:limit]
+
+
+def action_profile(body):
+    """Public profile: details, shared recipes, total likes/comments, follower/following counts."""
+    user = require_username(body)
+    prof = load_profile(user)
+    posts = posts_by(user)
+    if not prof and not posts and not user_exists(user):
+        raise ApiError("No cook with that username.", 404)
+    posts = with_authors(posts)
+    out = {
+        "profile": public_profile(user, prof),
+        "posts": posts,
+        "totals": {
+            "posts": len(posts),
+            "likes": sum(int(p.get("tried_count", 0)) for p in posts),
+            "comments": sum(int(p.get("comment_count", 0)) for p in posts),
+        },
+    }
+    viewer = current_user(body)
+    out["is_me"] = viewer == user
+    out["viewer"] = viewer_state(viewer, user) if viewer and viewer != user else {}
+    return out
+
+
+def viewer_state(viewer, user):
+    """Extended by later features (follow, block)."""
+    return {}
+
+
+def action_profile_update(body):
+    user = require_user(body)
+    vals = {k: clean(body.get(k), n) for k, n in PROFILE_FIELDS.items()}
+    if not vals["display_name"]:
+        vals["display_name"] = user
+    # Stored as home_state: a `state` attribute would put the profile into the sparse byState feed index.
+    vals["home_state"] = vals.pop("state")
+    names = {f"#{k}": k for k in vals}
+    values = {f":{k}": v for k, v in vals.items()}
+    values[":now"] = now_ms()
+    expr = "SET " + ", ".join(f"#{k} = :{k}" for k in vals) + ", updated_at = :now, created_at = if_not_exists(created_at, :now)"
+    prof = community.update_item(
+        Key={"pk": f"USER#{user}", "sk": "PROFILE"}, UpdateExpression=expr,
+        ExpressionAttributeNames=names, ExpressionAttributeValues=values, ReturnValues="ALL_NEW",
+    )["Attributes"]
+    return {"profile": public_profile(user, prof)}
+
+
+def action_avatar_upload_url(body):
+    user = require_user(body)
+    size = int(body.get("size") or 0)
+    if size <= 0:
+        raise ApiError("File size is required.")
+    if size > AVATAR_MAX:
+        raise ApiError("That photo is over 2 MB. Please pick a smaller one.")
+    url = s3.generate_presigned_url(
+        "put_object", Params={"Bucket": BUCKET, "Key": f"avatar/{user}.jpg", "ContentType": "image/jpeg"}, ExpiresIn=900,
+    )
+    return {"url": url, "contentType": "image/jpeg"}
+
+
+def action_avatar_set(body):
+    user = require_user(body)
+    key = f"avatar/{user}.jpg"
+    try:
+        head = s3.head_object(Bucket=BUCKET, Key=key)
+    except ClientError:
+        raise ApiError("We couldn't find the uploaded photo. Please upload it again.")
+    if head.get("ContentLength", 0) > AVATAR_MAX:
+        delete_quietly(key)
+        raise ApiError("That photo is over 2 MB. Please pick a smaller one.")
+    prof = community.update_item(
+        Key={"pk": f"USER#{user}", "sk": "PROFILE"},
+        UpdateExpression="SET avatar_key = :k, updated_at = :now, created_at = if_not_exists(created_at, :now)",
+        ExpressionAttributeValues={":k": key, ":now": now_ms()}, ReturnValues="ALL_NEW",
+    )["Attributes"]
+    return {"profile": public_profile(user, prof)}
+
+
+def action_avatar_remove(body):
+    user = require_user(body)
+    delete_quietly(f"avatar/{user}.jpg")
+    prof = community.update_item(
+        Key={"pk": f"USER#{user}", "sk": "PROFILE"}, UpdateExpression="REMOVE avatar_key", ReturnValues="ALL_NEW",
+    ).get("Attributes", {})
+    return {"profile": public_profile(user, prof)}
 
 
 ACTIONS = {
@@ -1145,6 +1322,11 @@ ACTIONS = {
     "media_set": action_media_set,
     "media_remove": action_media_remove,
     "me": action_me,
+    "profile": action_profile,
+    "profile_update": action_profile_update,
+    "avatar_upload_url": action_avatar_upload_url,
+    "avatar_set": action_avatar_set,
+    "avatar_remove": action_avatar_remove,
 }
 
 

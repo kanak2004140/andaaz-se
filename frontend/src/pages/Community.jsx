@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { Heart, MessageCircle, MapPin, Plus, Users, ChefHat, AlertCircle, RefreshCw } from 'lucide-react'
 import Page from '../components/Page'
 import ShareDialog from '../components/ShareDialog'
@@ -55,6 +55,67 @@ export function TriedButton({ post, onChange, size = 'md' }) {
       <Heart className={`size-4 ${pop ? 'animate-[pulse-ring_0.6s_ease-out]' : ''}`} fill={tried ? 'currentColor' : 'none'} />
       {tried ? 'You tried this' : 'I tried this'} · {count}
     </button>
+  )
+}
+
+export function AuthorName({ p, className = '' }) {
+  const navigate = useNavigate()
+  if (!p.author) return <span className={className}>{p.name}</span>
+  return (
+    <span
+      role="link"
+      tabIndex={0}
+      onClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        navigate(`/u/${p.author}`)
+      }}
+      onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), e.stopPropagation(), navigate(`/u/${p.author}`))}
+      className={`hover:text-saffron-700 hover:underline cursor-pointer ${className}`}
+    >
+      {p.name}
+    </span>
+  )
+}
+
+export function PostCard({ p, i = 0 }) {
+  return (
+            <Link
+              to={`/community/${p.id}`}
+              className="group card p-5 sm:p-6 hover:shadow-lift hover:-translate-y-0.5 transition-all animate-fade-up flex flex-col"
+              style={{ animationDelay: `${Math.min(i, 8) * 50}ms` }}
+            >
+              <div className="flex items-center gap-3">
+                {p.author_avatar_url ? (
+                  <img src={p.author_avatar_url} alt="" className="size-11 rounded-full object-cover shrink-0" />
+                ) : (
+                  <span className="grid place-items-center size-11 rounded-full bg-saffron-200/70 font-display text-lg text-saffron-700 shrink-0">{p.name?.[0]?.toUpperCase()}</span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-ink-900 truncate">
+                    <AuthorName p={p} />
+                  </p>
+                  <p className="text-xs text-ink-500 flex items-center gap-1 truncate">
+                    <MapPin className="size-3" /> {[p.city, p.state].filter(Boolean).join(', ')} · {ago(p.created_at)}
+                  </p>
+                </div>
+              </div>
+              <h2 className="mt-4 font-serif text-2xl font-semibold leading-snug group-hover:text-saffron-700 transition-colors">
+                {p.title} {p.title_hindi && <span className="hindi text-lg font-normal text-saffron-700">· {p.title_hindi}</span>}
+              </h2>
+              {p.cook && (
+                <p className="mt-1 text-sm text-ink-500 flex items-center gap-1">
+                  <ChefHat className="size-4 text-saffron-600" /> {p.cook}'s recipe
+                </p>
+              )}
+              {(p.note || p.story) && <p className="mt-3 font-hand text-lg text-ink-700 leading-snug line-clamp-3">“{p.note || p.story}”</p>}
+              <div className="mt-auto pt-4 flex items-center gap-3">
+                <TriedButton post={p} />
+                <span className="flex items-center gap-1.5 text-sm text-ink-500">
+                  <MessageCircle className="size-4" /> {p.comment_count || 0}
+                </span>
+              </div>
+            </Link>
   )
 }
 
@@ -127,37 +188,7 @@ export default function Community() {
         )}
         <div className="grid gap-4 md:grid-cols-2">
           {items?.map((p, i) => (
-            <Link
-              key={p.id}
-              to={`/community/${p.id}`}
-              className="group card p-5 sm:p-6 hover:shadow-lift hover:-translate-y-0.5 transition-all animate-fade-up flex flex-col"
-              style={{ animationDelay: `${Math.min(i, 8) * 50}ms` }}
-            >
-              <div className="flex items-center gap-3">
-                <span className="grid place-items-center size-11 rounded-full bg-saffron-200/70 font-display text-lg text-saffron-700 shrink-0">{p.name?.[0]?.toUpperCase()}</span>
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-ink-900 truncate">{p.name}</p>
-                  <p className="text-xs text-ink-500 flex items-center gap-1 truncate">
-                    <MapPin className="size-3" /> {[p.city, p.state].filter(Boolean).join(', ')} · {ago(p.created_at)}
-                  </p>
-                </div>
-              </div>
-              <h2 className="mt-4 font-serif text-2xl font-semibold leading-snug group-hover:text-saffron-700 transition-colors">
-                {p.title} {p.title_hindi && <span className="hindi text-lg font-normal text-saffron-700">· {p.title_hindi}</span>}
-              </h2>
-              {p.cook && (
-                <p className="mt-1 text-sm text-ink-500 flex items-center gap-1">
-                  <ChefHat className="size-4 text-saffron-600" /> {p.cook}'s recipe
-                </p>
-              )}
-              {(p.note || p.story) && <p className="mt-3 font-hand text-lg text-ink-700 leading-snug line-clamp-3">“{p.note || p.story}”</p>}
-              <div className="mt-auto pt-4 flex items-center gap-3">
-                <TriedButton post={p} />
-                <span className="flex items-center gap-1.5 text-sm text-ink-500">
-                  <MessageCircle className="size-4" /> {p.comment_count || 0}
-                </span>
-              </div>
-            </Link>
+            <PostCard key={p.id} p={p} i={i} />
           ))}
         </div>
       </div>

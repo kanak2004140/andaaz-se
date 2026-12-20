@@ -30,7 +30,7 @@ export const isYouTube = (url) =>
   )
 
 /** Resize (longest edge 1600px) and re-encode a photo as JPEG in the browser. */
-export async function compressImage(file) {
+export async function compressImage(file, edge = COVER_EDGE) {
   let bitmap
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
@@ -44,7 +44,7 @@ export async function compressImage(file) {
   }
   const w = bitmap.width || bitmap.naturalWidth
   const h = bitmap.height || bitmap.naturalHeight
-  const scale = Math.min(1, COVER_EDGE / Math.max(w, h))
+  const scale = Math.min(1, edge / Math.max(w, h))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(w * scale)
   canvas.height = Math.round(h * scale)
@@ -64,6 +64,14 @@ export async function uploadCover(id, file, onProgress) {
   const { url, contentType } = await api.mediaUploadUrl(id, 'cover', 'jpg', blob.size)
   await uploadToS3(url, blob, contentType, onProgress)
   return (await api.mediaSet(id, 'cover', 'jpg')).item
+}
+
+/** Profile photo: 512px JPEG, presigned PUT to avatar/{username}.jpg. Returns the updated profile. */
+export async function uploadAvatar(file, onProgress) {
+  const blob = await compressImage(file, 512)
+  const { url, contentType } = await api.avatarUploadUrl(blob.size)
+  await uploadToS3(url, blob, contentType, onProgress)
+  return (await api.avatarSet()).profile
 }
 
 export async function uploadVideo(id, file, onProgress) {

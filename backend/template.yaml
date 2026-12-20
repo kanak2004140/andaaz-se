@@ -77,6 +77,7 @@ Resources:
         - { AttributeName: feed_pk, AttributeType: S }
         - { AttributeName: state, AttributeType: S }
         - { AttributeName: created_at, AttributeType: N }
+        - { AttributeName: author, AttributeType: S }
       KeySchema:
         - { AttributeName: pk, KeyType: HASH }
         - { AttributeName: sk, KeyType: RANGE }
@@ -90,6 +91,12 @@ Resources:
         - IndexName: byState
           KeySchema:
             - { AttributeName: state, KeyType: HASH }
+            - { AttributeName: created_at, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        # A user's shared recipes (public profile page and the "Following" feed).
+        - IndexName: byAuthor
+          KeySchema:
+            - { AttributeName: author, KeyType: HASH }
             - { AttributeName: created_at, KeyType: RANGE }
           Projection: { ProjectionType: ALL }
 
@@ -187,12 +194,18 @@ Resources:
                 - !Sub "${AudioBucket.Arn}/listen/*"   # cached Polly recipe audio
                 - !Sub "${AudioBucket.Arn}/cover/*"    # optional dish photo
                 - !Sub "${AudioBucket.Arn}/video/*"    # optional recipe video
+                - !Sub "${AudioBucket.Arn}/avatar/*"   # optional profile photo
             - Sid: ReplaceOrRemoveRecipeMedia
               Effect: Allow
               Action: [s3:DeleteObject]
               Resource:
                 - !Sub "${AudioBucket.Arn}/cover/*"
                 - !Sub "${AudioBucket.Arn}/video/*"
+                - !Sub "${AudioBucket.Arn}/avatar/*"
+            - Sid: LookUpUsersForProfiles
+              Effect: Allow
+              Action: [cognito-idp:AdminGetUser]
+              Resource: !GetAtt UserPool.Arn
             - Sid: TranscribeJobs
               Effect: Allow
               Action: [transcribe:StartTranscriptionJob, transcribe:GetTranscriptionJob]

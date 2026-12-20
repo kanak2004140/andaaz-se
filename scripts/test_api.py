@@ -284,6 +284,44 @@ def test_auth(api, rid):
         feed = call(api, "feed", state="Bihar")["items"]
         assert any(p["id"] == pid for p in feed), "post missing from state feed"
         print(f"  share/comment/like as @{name} OK (one like per user; author from token)")
+        test_profiles(api, tu, name, token, pid)
+
+
+# A 1x1 white JPEG for the avatar upload test.
+TINY_JPEG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////"
+    "wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA="
+)
+
+
+def test_profiles(api, tu, name, token, pid):
+    print("\n=== public profiles ===")
+    expect_status(api, 401, "profile_update", display_name="x")
+    expect_status(api, 401, "avatar_upload_url", size=100)
+    expect_status(api, 404, "profile", username="nobody_" + secrets.token_hex(4))
+    p = call(api, "profile_update", token=token, display_name="Test Nani", bio="Andaaz se banati hoon.",
+             state="Bihar", city="Patna", username="impostor")["profile"]
+    assert p["username"] == name and p["display_name"] == "Test Nani" and p["city"] == "Patna", p
+    pub = call(api, "profile", username=name)  # as a guest
+    assert pub["profile"]["display_name"] == "Test Nani" and not pub["is_me"], pub["profile"]
+    assert pub["totals"]["posts"] == 1 and pub["totals"]["likes"] == 1 and pub["totals"]["comments"] == 1, pub["totals"]
+    assert pub["posts"][0]["id"] == pid and pub["posts"][0]["name"] == "Test Nani"
+    assert call(api, "profile", token=token, username=name)["is_me"]
+    got = call(api, "post", id=pid)
+    assert got["post"]["name"] == "Test Nani" and got["comments"][0]["name"] == "Test Nani"
+    print(f"  profile_update / profile (guest + owner) OK: {pub['totals']}")
+
+    up = call(api, "avatar_upload_url", token=token, size=len(TINY_JPEG))
+    put_bytes(up["url"], TINY_JPEG, up["contentType"])
+    p = call(api, "avatar_set", token=token)["profile"]
+    assert p["avatar_url"] and "avatar/" in p["avatar_url"], p
+    with urllib.request.urlopen(p["avatar_url"], timeout=30) as r:
+        assert r.read() == TINY_JPEG
+    mine = [x for x in call(api, "feed", state="Bihar")["items"] if x["id"] == pid]
+    assert mine and mine[0].get("author_avatar_url"), mine
+    p = call(api, "avatar_remove", token=token)["profile"]
+    assert not p["avatar_url"]
+    print("  avatar upload (presigned PUT) / set / remove OK")
 
 
 SCRIPTS = {"bn": r"[\u0980-\u09FF]", "ta": r"[\u0B80-\u0BFF]", "mr": r"[\u0900-\u097F]", "pa": r"[\u0A00-\u0A7F]"}

@@ -19,6 +19,7 @@ const Signup = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Signu
 const Verify = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Verify })))
 const Forgot = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Forgot })))
 const Profile = lazy(() => import('./pages/Profile'))
+const EditProfile = lazy(() => import('./pages/EditProfile'))
 
 function Loading() {
   return (
@@ -76,6 +77,7 @@ export default function App() {
           <Route path="/verify" element={<Verify />} />
           <Route path="/forgot" element={<Forgot />} />
           <Route path="/u/:username" element={<Profile />} />
+          <Route path="/settings/profile" element={<EditProfile />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </AnimatePresence>
