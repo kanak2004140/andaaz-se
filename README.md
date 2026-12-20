@@ -33,7 +33,10 @@ Ask for a written recipe and you get a shrug: *"Arre, bas andaaz se."* When that
 | 📸 | **Dish photo & recipe video (optional)** | While recording, or later from the recipe page, add a dish photo and/or a short video. Photos (JPG, PNG, WebP) are resized to 1600 px and re-encoded as JPEG **in the browser** before a presigned PUT to `cover/{id}.jpg`; the photo becomes the cookbook tile and the recipe header. Videos (MP4/WebM, up to 100 MB) go straight to S3 at `video/{id}.*` and play in an HTML5 player, or paste a **YouTube link** for a privacy-enhanced embed. Never required: recipes without them keep the rangoli design |
 | 🎙️ | **Original awaaz** | Every family recipe keeps the elder's recording, played back from S3 through a presigned URL |
 | 🌐 | **Translate** | **Amazon Translate** renders any recipe in Hindi, English, Bengali, Tamil, Marathi or Punjabi. Translations are cached in DynamoDB, and the elder's original phrases are never translated |
-| 🤝 | **Community Kitchen** | Share a recipe with your state and city. The feed can be filtered by state (DynamoDB GSI), and people can leave comments and "I tried this ❤️" reactions. No login needed, just a name |
+| 🤝 | **Community Kitchen** | Share a recipe with your state and city. The feed can be filtered by state (DynamoDB GSI) or to **cooks you follow**, and people can leave comments and "I tried this ❤️" reactions (one per person) |
+| 🔐 | **Accounts (Amazon Cognito)** | Sign up with a username, email and password (at least 8 characters), verify with a code sent by email, then log in with the username or the email. Forgot password sends a reset code. The app uses SRP sign-in (`amazon-cognito-identity-js`), so the password never leaves the device. **Guest mode stays:** browsing, the India map, recipes, Cook Mode, Suno and Record all work without logging in. Logging in is needed only to share, like, comment or follow |
+| 👤 | **Public profiles** | Every cook has a page at `/u/<username>`: display name, bio, home state and city, an optional photo (resized in the browser, presigned PUT to S3), their shared recipes, total "I tried this" and comments, and follower/following counts. The owner edits it on an Edit profile page. Posts and comments show the author's current name and photo and link to the profile; recipes recorded while logged in show "Added by @username", and only that cook can change their photo or video |
+| ➕ | **Follow** | Follow or unfollow from a profile; followers and following lists at `/u/<username>/followers` and `/following`; a **Following** tab in Community Kitchen shows only recipes from cooks you follow |
 | 📤 | **Share** | WhatsApp, copy, print-friendly layout, and deep links (`/recipe/<id>`) |
 
 ## Architecture
@@ -41,15 +44,17 @@ Ask for a written recipe and you get a shrug: *"Arre, bas andaaz se."* When that
 ```mermaid
 flowchart LR
     U["👵 Family<br/>browser / phone"] -->|"React + Vite + Tailwind<br/>react-router, Framer Motion"| A["AWS Amplify Hosting"]
-    U -->|"POST {action}"| L["AWS Lambda<br/>Python 3.12<br/>Function URL"]
-    U -->|"presigned PUT / GET<br/>audio/{id}, listen/{id}/{lang}.mp3,<br/>cover/{id}.jpg, video/{id}.mp4"| S3[("Amazon S3<br/>audio, transcripts,<br/>recipe audio, photos, videos")]
+    U -->|"sign up, verify, SRP login,<br/>reset password"| C["Amazon Cognito<br/>User Pool"]
+    U -->|"POST {action}<br/>Authorization: Bearer ID token"| L["AWS Lambda<br/>Python 3.12<br/>Function URL"]
+    L -. "verify RS256 signature<br/>against the pool's JWKS" .-> C
+    U -->|"presigned PUT / GET<br/>audio/{id}, listen/{id}/{lang}.mp3,<br/>cover/{id}.jpg, video/{id}.mp4,<br/>avatar/{username}.jpg"| S3[("Amazon S3<br/>audio, transcripts,<br/>recipe audio, photos, videos,<br/>profile photos")]
     L -->|"StartTranscriptionJob<br/>IdentifyLanguage hi-IN / en-IN"| T["Amazon Transcribe"]
     T <-->|"audio in,<br/>transcripts/{id}.json out"| S3
     L -->|"Converse API<br/>apac.amazon.nova-lite-v1:0"| B["Amazon Bedrock"]
     L -->|"SynthesizeSpeech<br/>Kajal (neural)"| P["Amazon Polly"]
     L -->|"TranslateText<br/>hi · bn · ta · mr · pa"| TR["Amazon Translate"]
     L <--> D1[("DynamoDB<br/>AndaazSeRecipes")]
-    L <--> D2[("DynamoDB<br/>AndaazSeCommunity<br/>GSIs: feed, byState")]
+    L <--> D2[("DynamoDB<br/>AndaazSeCommunity<br/>posts, comments, likes,<br/>profiles, follows<br/>GSIs: feed, byState, byAuthor")]
     L -. "fallback only if AWS refuses" .-> G["Google Gemini (free tier)<br/>speech-to-text + recipe JSON"]
     L -. "fallback only if AWS refuses" .-> M["MyMemory<br/>translation"]
 ```
@@ -69,6 +74,14 @@ New AWS accounts on the **Free plan** can't call Amazon Transcribe, Amazon Trans
 
 A refusal is remembered per Lambda container for 10 minutes, so there's no wasted round-trip. Each recipe records which engine wrote it (`ai_engine`). The moment the account is upgraded, everything runs on AWS again with no code change. The Gemini key is an optional `NoEcho` SAM parameter read from the untracked `backend/.gemini_key` file, so it never goes into git.
 
+### Who is calling? (Amazon Cognito)
+
+Logged-in users send their Cognito **ID token** as `Authorization: Bearer …`. The Lambda (`backend/src/auth.py`) checks it without any third-party library: the RS256 signature is verified against the user pool's JWKS (fetched once per container, refetched if the key id is unknown), and it checks the issuer, the audience (our app client), `token_use = id` and the expiry. The username **always comes from the verified token**. A `name`, `author` or `username` sent in the body is ignored for anything the user writes.
+
+- **Reads stay public.** If a read carries a bad or expired token, it simply runs as a guest.
+- **Writes need a login.** `share`, `comment`, `react`, `profile_update`, the avatar actions and `follow`/`unfollow` return `401` without a valid token.
+- **Recording stays open to guests.** A recipe recorded while logged in gets an `owner`, and only the owner can change its photo or video. Older guest recipes stay open.
+
 ### One Lambda, one endpoint
 
 Every request is a `POST` with a JSON body `{"action": ...}`:
@@ -87,20 +100,26 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 | `translate` | Translates a whole recipe in parallel with Amazon Translate, cached per language on the item |
 | `listen` | The whole recipe as speech. Builds a spoken script from the (cached) translation with headings written natively per language. `hi`/`en`: Polly *Kajal* MP3, synthesised in ≤1,400-character chunks in parallel, cached at `listen/{id}/{lang}.mp3` and returned as a presigned URL (about 1 s once cached). `bn`/`ta`/`mr`/`pa`: returns the translated lines for the browser to speak. Dish names are transliterated, not translated (Translate turns *Gajar ka halwa* into Bengali for "market or light") |
 | `share` / `feed` / `post` | Community posts in single-table design: `POST#id / META`. Sparse GSIs `feed` (all of India) and `byState` |
-| `comment` / `react` | `POST#id / COMMENT#ts` items; atomic `ADD` counters for comments and "I tried this" |
+| `comment` / `react` | `POST#id / COMMENT#ts` items; atomic `ADD` counters for comments and "I tried this". **Login required**; the author comes from the token, and a `USER#u / LIKE#post` item (conditional put) allows one like per user |
+| `me` | The logged-in user (from the verified token) and their profile |
+| `profile` | Public profile: details, shared recipes (`byAuthor` GSI), total likes and comments, follower/following counts; for a logged-in viewer, whether they follow each other. Unknown usernames return 404 (Cognito `AdminGetUser`) |
+| `profile_update` | Display name, bio, home state and city on `USER#u / PROFILE` |
+| `avatar_upload_url` / `avatar_set` / `avatar_remove` | Optional profile photo: presigned PUT to `avatar/{username}.jpg` (≤ 2 MB, checked again with `HeadObject`) |
+| `follow` / `unfollow` / `follows` | `USER#a / FOLLOWING#b` and `USER#b / FOLLOWER#a` edges with counters on both profiles; idempotent; followers/following lists with names and photos. `feed {following: true}` merges the latest posts of everyone you follow |
 
 ## AWS services used
 
 | Service | Role |
 |---|---|
 | **AWS Amplify Hosting** | Hosts the React SPA on a global CDN with HTTPS and SPA rewrite rules |
+| **Amazon Cognito** | User Pool for accounts: username + email + password, email verification code, login with username or email, password reset. The Lambda verifies ID tokens against the pool's JWKS |
 | **AWS Lambda** (+ Function URL) | One Python 3.12 function serves the whole API. No API Gateway needed |
 | **Amazon S3** | Voice recordings, dish photos and recipe videos (presigned PUT and GET), Transcribe output and cached Polly recipe audio; encrypted, all public access blocked |
 | **Amazon Transcribe** | Speech to text with `IdentifyLanguage` across Hindi and Indian English, which handles Hinglish |
 | **Amazon Bedrock** | Nova Lite (`apac.amazon.nova-lite-v1:0` inference profile) through the Converse API: vague amounts become measured quantities; dish stories and reference recipes |
 | **Amazon Polly** | *Kajal* neural voice (hi-IN and en-IN) for Suno (whole recipe) and Cook Mode step read-aloud; also generates the Hindi test and seed recordings |
 | **Amazon Translate** | Recipes in 6 Indian languages; the spoken Suno script; Hindi narration for Cook Mode |
-| **Amazon DynamoDB** | `AndaazSeRecipes` (recipes, transcripts, translations) and `AndaazSeCommunity` (dish cache, posts, comments) with two GSIs |
+| **Amazon DynamoDB** | `AndaazSeRecipes` (recipes, transcripts, translations, owner) and `AndaazSeCommunity` (single table: dish cache, posts, comments, likes, profiles, follows) with three GSIs: `feed`, `byState`, `byAuthor` |
 | **AWS SAM / CloudFormation** | All infrastructure as code (`backend/template.yaml`) |
 | **Amazon CloudWatch Logs** | Lambda logs, kept for 14 days |
 
@@ -108,8 +127,9 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 
 **Least-privilege IAM.** The Lambda role can only:
 - read and write its two tables;
-- `GetObject` and `PutObject` under `audio/*`, `transcripts/*`, `listen/*`, `cover/*` and `video/*`;
-- `DeleteObject` only under `cover/*` and `video/*` (replacing or removing a photo/video);
+- `GetObject` and `PutObject` under `audio/*`, `transcripts/*`, `listen/*`, `cover/*`, `video/*` and `avatar/*`;
+- `DeleteObject` only under `cover/*`, `video/*` and `avatar/*` (replacing or removing a photo/video);
+- call `cognito-idp:AdminGetUser` on its own user pool (so `/u/<unknown>` can return 404);
 - start and read Transcribe jobs named `andaaz-*`;
 - invoke the Nova Lite model;
 - call `polly:SynthesizeSpeech` and `translate:TranslateText`. Neither of these supports resource-level scoping.
@@ -119,17 +139,20 @@ Every request is a `POST` with a JSON body `{"action": ...}`:
 ```
 .
 ├── backend/
-│   ├── template.yaml          # SAM: S3, 2× DynamoDB (+GSIs), Lambda + Function URL, IAM
+│   ├── template.yaml          # SAM: Cognito User Pool + client, S3, 2× DynamoDB (+GSIs), Lambda + Function URL, IAM
 │   ├── samconfig.toml         # non-interactive deploy (stack: andaaz-se)
-│   └── src/app.py             # the whole API (14 actions)
+│   └── src/
+│       ├── app.py             # the whole API (26 actions)
+│       └── auth.py            # Cognito ID token verification (RS256 + JWKS, pure Python)
 ├── frontend/                  # React 19 + Vite + Tailwind v4 + react-router + Framer Motion + d3-geo
 │   └── src/
-│       ├── pages/             # Home, Explore, Dish, Record, Recipe, CookMode, Cookbook, Community, Post
+│       ├── pages/             # Home, Explore, Dish, Record, Recipe, CookMode, Cookbook, Community, Post,
+│       │                      # Auth (login, sign up, verify, forgot), Profile, EditProfile, FollowList
 │       ├── components/        # IndiaMap, SearchBox, RecipeParts (scaler, translate, shopping list),
 │       │                      # ListenPanel (Suno player), Waveform, Progress, ShareDialog,
-│       │                      # Patterns (rangoli/spice SVGs), Layout
+│       │                      # Patterns (rangoli/spice SVGs), Layout, AuthProvider, UserMenu, Social
 │       ├── data/              # regional_dishes.json (36 states/UTs), india_states.geo.json
-│       └── lib/               # dish search, quantity scaling, shop links, recipe view hook
+│       └── lib/               # dish search, quantity scaling, shop links, recipe view hook, auth (Cognito)
 │   ├── android/               # Capacitor Android project (com.andaazse.app)
 │   ├── assets/                # app icon + splash sources (make-icons.mjs renders them)
 │   └── capacitor.config.json
@@ -187,8 +210,18 @@ node assets/make-icons.mjs && npx capacitor-assets generate --android
 python scripts/test_api.py              # full pipeline + every v2 action
 python scripts/test_api.py --listen <recipe-id>   # only the Suno (listen) checks
 python scripts/test_api.py --media <recipe-id>    # only the photo/video checks (skips recipes that already have media)
+python scripts/test_api.py --auth                 # accounts, profiles, follow (see below)
 python scripts/seed.py                  # 5 family recipes + community posts from 5 states
 ```
+
+The account tests create **throwaway Cognito users through the admin API** (`admin-create-user` with the email marked verified, `admin-set-user-password`), then get real ID tokens with `initiate-auth`. They check that:
+- guests can read but not write (401);
+- forged, tampered and malformed tokens are refused;
+- the author always comes from the token;
+- likes are one per user;
+- profiles, avatar upload and the follower/following counts work.
+
+At the end they delete the test users and every item they created.
 
 ## Design
 
@@ -199,13 +232,11 @@ python scripts/seed.py                  # 5 family recipes + community posts fro
 
 ## Future ideas
 
-- **Family spaces** with Amazon Cognito: private cookbooks shared by invite link
+- **Family spaces**: private cookbooks shared by invite link, on top of the new Cognito accounts
 - **"Ask Dadi" follow-ups**: Bedrock spots missing details ("how long do you roast the atta?") so the family can record a short answer
-- **User accounts with Amazon Cognito**: sign in so each family owns its recipes (today anyone with the link can add a photo or video)
-- **Public profiles**: a cook's page with all their recipes
-- **Follow** favourite cooks and see their new recipes first
-- **Recipe-specific messages**: ask the cook a question right on their recipe
-- **Block / unblock** people you don't want to hear from
+- **"Ask the cook a doubt"**: a 1-to-1 message thread tied to a recipe, and an Inbox listing your threads
+- **Block / unblock** from a profile or a thread: blocked users can't message you or comment on your recipes, and you don't see their content; a Blocked users list in settings
+- **Sign in with Google / Apple** through Cognito federated identities, and notifications for new followers and comments
 - **Photo tagging** with Amazon Rekognition, and video transcoding/thumbnails with AWS Elemental MediaConvert
 - **More languages**: Gujarati, Telugu, Kannada, Malayalam and Odia through Transcribe and Translate
 - **Printed family cookbook**: export every recipe as a designed PDF to give at weddings and Diwali
